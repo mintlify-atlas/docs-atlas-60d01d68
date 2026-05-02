@@ -1,0 +1,98 @@
+---
+title: "Supported file types and code-signing format guide"
+description: "Complete list of file types Sign CLI can sign: Authenticode, NuGet, VSIX, ClickOnce, and container formats, with notes on inside-out signing behavior."
+---
+
+Sign CLI automatically detects the correct signing format from each file's extension and, for `.app` files, from the file's magic bytes. When a file is a container — such as a NuGet package, VSIX extension, or MSIX bundle — Sign CLI signs its contents from the inside out: it recursively finds all nested signable files, signs them first, and then signs the outer container. This ordering ensures that the outer signature covers the already-signed inner content, which is required for signature verification to succeed.
+
+## Authenticode (via AzureSignTool)
+
+Authenticode files are signed using [AzureSignTool](https://github.com/vcsjones/AzureSignTool). Signing is only supported on **Windows x64**; the required COM-based signing APIs are not available on Linux or macOS.
+
+| Extension | Description |
+|-----------|-------------|
+| `.msi` | Windows Installer package |
+| `.msp` | Windows Installer patch |
+| `.msm` | Windows Installer merge module |
+| `.cab` | Cabinet archive |
+| `.dll` | Dynamic-link library |
+| `.exe` | Executable |
+| `.appx` | Packaged application (legacy) |
+| `.appxbundle` | Packaged application bundle (legacy) |
+| `.eappx` | Encrypted packaged application |
+| `.eappxbundle` | Encrypted packaged application bundle |
+| `.msix` | MSIX package |
+| `.msixbundle` | MSIX bundle |
+| `.emsix` | Encrypted MSIX package |
+| `.emsixbundle` | Encrypted MSIX bundle |
+| `.sys` | Kernel driver |
+| `.vxd` | Virtual device driver |
+| `.ocx` | OLE control extension |
+| `.winmd` | Windows metadata |
+| `.stl` | Certificate trust list |
+| `.cat` | Security catalog |
+| `.mst` | Windows Installer transform |
+| `.ps1` | PowerShell script |
+| `.psm1` | PowerShell module |
+| `.psd1` | PowerShell data file |
+| `.ps1xml` | PowerShell display configuration |
+| `.cdxml` | PowerShell cmdlet definition XML |
+| `.js` | JScript (signed on an STA thread) |
+| `.vbs` | VBScript (signed on an STA thread) |
+
+Any portable executable (PE) file format not listed above is also eligible for Authenticode signing.
+
+<Note>
+  `.js` and `.vbs` files are signed on a Single-Threaded Apartment (STA) thread because the underlying COM-based signing API requires it. These files are signed sequentially rather than in parallel regardless of the `--max-concurrency` setting.
+</Note>
+
+## NuGet packages
+
+| Extension | Description |
+|-----------|-------------|
+| `.nupkg` | NuGet package |
+
+NuGet packages are signed using the NuGet signature format. When `--recurse-containers` is enabled (the default), Sign CLI first signs all `.dll`, `.exe`, and other Authenticode-eligible files inside the package, and then applies the NuGet package signature. This produces a package where both the inner files and the outer package envelope are signed.
+
+## VSIX extensions
+
+| Extension | Description |
+|-----------|-------------|
+| `.vsix` | Visual Studio extension |
+
+VSIX files use the Open Packaging Convention (OPC) signing format. When `--recurse-containers` is enabled, Sign CLI recurses into nested NuGet packages or PE files before signing the VSIX.
+
+## ClickOnce manifests
+
+| Extension | Description |
+|-----------|-------------|
+| `.application` | ClickOnce deployment manifest |
+| `.vsto` | Visual Studio Tools for Office manifest |
+
+ClickOnce signing is performed via `Mage`. Pass the deployment manifest (`.application` or `.vsto`) as the input file; Sign CLI detects all associated application manifests and binary files and signs them in the correct order. If the associated files are not present on disk alongside the manifest, only the deployment manifest is re-signed — useful when you need to update the deployment URL without re-signing the entire package.
+
+<Note>
+  The `.clickonce` file extension is not supported. If you previously worked around this by using `.clickonce` files, rename them to `.application` before signing.
+</Note>
+
+## Dynamics 365 Business Central app files
+
+| Extension | Notes |
+|-----------|-------|
+| `.app` | Matched by magic bytes `NAVX` (hex: `4E 41 56 58`), not by extension alone |
+
+Business Central app files share the `.app` extension with other file types. Sign CLI reads the first four bytes of each `.app` file to confirm it is a NAVX archive before signing it.
+
+## Container signing behavior
+
+Sign CLI applies an inside-out signing strategy to all container types:
+
+1. Enumerate all files within the container that match a supported format.
+2. Sign nested files recursively (e.g., `.dll` files inside a `.nupkg`).
+3. Sign the outer container using its native signature format.
+
+This means a single invocation can produce a NuGet package where every DLL is Authenticode-signed and the package itself carries a valid NuGet signature, or a VSIX where inner NuGet packages and DLLs are all signed before the VSIX envelope is sealed.
+
+## Platform requirements
+
+Authenticode signing (the largest category above) requires **Windows x64**. NuGet, VSIX, and ClickOnce signing also rely on Windows-only APIs and are therefore Windows x64 only. If you build on Linux or macOS, add a separate Windows signing stage to your pipeline and sign after the build completes.

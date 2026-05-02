@@ -1,0 +1,226 @@
+---
+title: "Set up Azure Key Vault for code signing"
+description: "Create and configure an Azure Key Vault with an RSA-HSM code signing certificate and a least-privilege service principal for use with Sign CLI."
+---
+
+Code signing certificates must use the `RSA-HSM` key type so that private keys are stored in a FIPS 140-2 compliant hardware security module. Azure Key Vault's Premium SKU provides HSM-backed key storage that meets this requirement. This guide walks you through creating a vault, generating or importing a certificate, and granting a service principal the minimum permissions Sign CLI needs.
+
+<Warning>
+  ECDSA is not supported by Sign CLI and should not be used for code signing certificates. The Microsoft Trusted Root Program explicitly states that ECC/ECDSA certificates should not be issued to subscribers: *"Signatures using elliptical curve cryptography (ECC), such as ECDSA, aren't supported in Windows and newer Windows security features. Users utilizing these algorithms and certificates will face various errors and potential security risks."* Use RSA PKCS #1 v1.5 only.
+</Warning>
+
+## Key Vault setup
+
+<Steps>
+  <Step title="Create a Key Vault with Premium SKU">
+    Create a new Azure Key Vault and select the **Premium** pricing tier. The Standard tier does not support HSM-backed keys, which are required for code signing certificates.
+
+    ```bash
+    az keyvault create \
+      --name <vault-name> \
+      --resource-group <resource-group> \
+      --location <location> \
+      --sku premium \
+      --enable-rbac-authorization true
+    ```
+
+    Enable soft-delete and purge protection to prevent accidental or malicious key deletion:
+
+    ```bash
+    az keyvault update \
+      --name <vault-name> \
+      --resource-group <resource-group> \
+      --enable-soft-delete true \
+      --enable-purge-protection true
+    ```
+  </Step>
+
+  <Step title="Understand certificate requirements">
+    Your code signing certificate must meet these requirements:
+
+    | Requirement | Value |
+    |---|---|
+    | Key type | `RSA-HSM` (HSM-backed, FIPS 140-2) |
+    | Key size | 2048 or 4096 bits |
+    | Extended Key Usage (EKU) | Code Signing (`1.3.6.1.5.5.7.3.3`) |
+    | Signature algorithm | RSA PKCS #1 v1.5 |
+
+    The `RSA-HSM` key type ensures the private key never leaves the HSM boundary. Standard `RSA` keys are software-protected and do not meet the CA/Browser Forum requirements for publicly trusted code signing certificates issued after June 2023.
+
+    <Note>
+      Premium SKU is required for EV code signing certificates and for all publicly trusted certificates issued after June 2023. The Premium tier provides the HSM infrastructure that backs `RSA-HSM` keys.
+    </Note>
+  </Step>
+
+  <Step title="Create a service principal">
+    Create a dedicated service principal for your signing workflow. You do not need to assign any subscription-level roles—only Key Vault access is required.
+
+    ```bash
+    az ad sp create-for-rbac \
+      --name <sp-name> \
+      --skip-assignment
+    ```
+
+    Record the `appId` (client ID), `password` (client secret), and `tenant` (tenant ID) from the output. Store the client secret in your CI system's secret store immediately.
+  </Step>
+
+  <Step title="Grant Key Vault permissions to the service principal">
+    Choose the authorization model that matches your vault configuration.
+
+    <Tabs>
+      <Tab title="Azure RBAC (recommended)">
+        If you created the vault with `--enable-rbac-authorization true`, assign these two roles to your service principal scoped to the vault:
+
+        ```bash
+        # Get the vault's resource ID
+        VAULT_ID=$(az keyvault show \
+          --name <vault-name> \
+          --resource-group <resource-group> \
+          --query id --output tsv)
+
+        SP_OBJECT_ID=$(az ad sp show \
+          --id <app-id> \
+          --query id --output tsv)
+
+        # Key Vault Reader
+        az role assignment create \
+          --role "Key Vault Reader" \
+          --assignee-object-id $SP_OBJECT_ID \
+          --scope $VAULT_ID
+
+        # Key Vault Crypto User
+        az role assignment create \
+          --role "Key Vault Crypto User" \
+          --assignee-object-id $SP_OBJECT_ID \
+          --scope $VAULT_ID
+        ```
+
+        For full guidance see [Use Azure RBAC for Key Vault authorization](https://learn.microsoft.com/azure/key-vault/general/rbac-guide?tabs=azure-portal).
+      </Tab>
+
+      <Tab title="Access policies (legacy)">
+        If your vault uses the legacy access policy model, create a policy for your service principal with these permissions only:
+
+        | Permission area | Permission |
+        |---|---|
+        | Key — Cryptographic Operations | Sign |
+        | Key — Key Management Operations | Get *(public key only)* |
+        | Certificate — Certificate Management Operations | Get |
+
+        ```bash
+        az keyvault set-policy \
+          --name <vault-name> \
+          --spn <app-id> \
+          --key-permissions sign get \
+          --certificate-permissions get
+        ```
+
+        For full guidance see [Assign a Key Vault access policy](https://learn.microsoft.com/azure/key-vault/general/assign-access-policy?tabs=azure-portal).
+      </Tab>
+    </Tabs>
+  </Step>
+
+  <Step title="Create or import a code signing certificate">
+    You have two options for getting a certificate into your Key Vault.
+
+    **Option A — Import an existing PFX (development/migration only)**
+
+    If you already have a certificate in a PFX file you can import it. Note that importing a PFX does not make the key HSM-backed; this is only suitable for development or migration scenarios, not for publicly trusted production certificates.
+
+    ```bash
+    az keyvault certificate import \
+      --vault-name <vault-name> \
+      --name <certificate-name> \
+      --file certificate.pfx \
+      --password <pfx-password>
+    ```
+
+    **Option B — Create a CSR for a CA-issued certificate (recommended for production)**
+
+    The most secure approach is to generate a new `RSA-HSM` key inside the vault and create a Certificate Signing Request (CSR) that you submit to your certificate authority. The private key never leaves the HSM.
+
+    1. Create a certificate policy file (`policy.json`):
+
+    ```json
+    {
+      "issuerParameters": {
+        "name": "Unknown"
+      },
+      "keyProperties": {
+        "exportable": false,
+        "keySize": 4096,
+        "keyType": "RSA-HSM",
+        "reuseKey": false
+      },
+      "secretProperties": {
+        "contentType": "application/x-pkcs12"
+      },
+      "x509CertificateProperties": {
+        "ekus": ["1.3.6.1.5.5.7.3.3"],
+        "keyUsage": ["digitalSignature"],
+        "subject": "CN=<your-subject>"
+      }
+    }
+    ```
+
+    2. Create the pending certificate and download the CSR:
+
+    ```bash
+    az keyvault certificate create \
+      --vault-name <vault-name> \
+      --name <certificate-name> \
+      --policy @policy.json
+
+    az keyvault certificate pending show \
+      --vault-name <vault-name> \
+      --name <certificate-name> \
+      --query csr --output tsv | base64 --decode > signing.csr
+    ```
+
+    3. Submit `signing.csr` to your certificate authority. When they return the signed certificate, merge it back:
+
+    ```bash
+    az keyvault certificate pending merge \
+      --vault-name <vault-name> \
+      --name <certificate-name> \
+      --file signed-certificate.cer
+    ```
+
+    Detailed steps are also available in this [Microsoft Q&A walkthrough](https://learn.microsoft.com/answers/questions/732422/ev-code-signing-with-azure-keyvault-and-azure-pipe).
+  </Step>
+</Steps>
+
+## Migrating from the legacy signing service
+
+If you have been using the legacy .NET Foundation signing service (`SignClient.exe`), you can reuse your existing certificate and Key Vault. You only need to create a new service principal and grant it permissions as described in step 4 above—the certificate itself does not need to change.
+
+The build variables you need after migration are:
+
+| Variable | Description |
+|---|---|
+| Tenant ID | Your Azure AD tenant ID |
+| Client ID / Application ID | The new service principal's `appId` |
+| Client Secret | The new service principal's `password` (Azure DevOps) |
+| Subscription ID | Your Azure subscription ID (GitHub Actions OIDC) |
+| Key Vault URL | The vault's URI, e.g. `https://<vault-name>.vault.azure.net` |
+| Certificate ID | The name of the certificate in Key Vault |
+
+## FAQ
+
+<AccordionGroup>
+  <Accordion title="What signature algorithms are supported?">
+    Only RSA PKCS #1 v1.5 is supported. Sign CLI delegates the raw signing operation to Azure Key Vault using an RSA implementation, and the current version does not support ECDSA.
+
+    ECDSA is also incompatible with the Microsoft Trusted Root Program, which states that ECC/ECDSA certificates should not be issued to subscribers for code signing due to known incompatibilities with Windows and potential security risks.
+  </Accordion>
+
+  <Accordion title="Why is Premium SKU required?">
+    The Premium tier provides HSM-backed key storage, which is required for:
+
+    - **FIPS 140-2 compliance**: The `RSA-HSM` key type keeps private key material inside a validated hardware device. The Standard tier only offers software-protected keys, which do not meet this requirement.
+    - **EV code signing certificates**: Extended Validation certificates require HSM-backed storage by their issuing CAs.
+    - **Post-June 2023 certificates**: The CA/Browser Forum updated its baseline requirements in May 2022 to mandate HSMs for all new publicly trusted code signing certificates issued after June 2023.
+
+    Standard SKU vaults do not support the `RSA-HSM` key type, so Sign CLI will not be able to sign with a certificate stored there.
+  </Accordion>
+</AccordionGroup>

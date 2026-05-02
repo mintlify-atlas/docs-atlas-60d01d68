@@ -1,0 +1,108 @@
+---
+title: "sign code artifact-signing — full command reference"
+description: "Complete reference for the artifact-signing subcommand: endpoint, account, certificate profile, and Azure credential options for Azure Artifact Signing."
+---
+
+The `artifact-signing` subcommand signs files using [Azure Artifact Signing](https://learn.microsoft.com/azure/trusted-signing/), Microsoft's managed code-signing service. You identify your signing resource by providing a regional endpoint URL, an account name, and a certificate profile name. Authentication uses the same Azure credential options as the `azure-key-vault` subcommand.
+
+<Note>
+  The command name `trusted-signing` is an obsolete alias for `artifact-signing`. It accepts the same options but uses the prefix `--trusted-signing-*` for its provider-specific flags. Migrate to `artifact-signing` when possible; the `trusted-signing` alias will be removed in a future release. Sign CLI prints a deprecation warning when you invoke it.
+</Note>
+
+## Usage
+
+```powershell
+sign code artifact-signing `
+  --artifact-signing-endpoint "https://eus.codesigning.azure.net/" `
+  --artifact-signing-account "my-account" `
+  --artifact-signing-certificate-profile "my-profile" `
+  --azure-credential-type workload-identity `
+  [shared options] `
+  <file(s)>
+```
+
+All `sign code` shared options (such as `--timestamp-url`, `--file-digest`, and `--max-concurrency`) are also available on this subcommand. See the [sign code shared options reference](/reference/sign-code) for details.
+
+## Provider options
+
+<ParamField name="--artifact-signing-endpoint" type="url" required={true}>
+  Short alias: `-ase`
+
+  The HTTPS URL of the regional Azure Artifact Signing endpoint. Must be an absolute HTTPS URL. You can find your endpoint in the Azure portal on the Artifact Signing account overview page.
+
+  ```text
+  https://eus.codesigning.azure.net/
+  ```
+</ParamField>
+
+<ParamField name="--artifact-signing-account" type="string" required={true}>
+  Short alias: `-asa`
+
+  The name of your Azure Artifact Signing account.
+</ParamField>
+
+<ParamField name="--artifact-signing-certificate-profile" type="string" required={true}>
+  Short alias: `-ascp`
+
+  The name of the certificate profile within your Artifact Signing account.
+</ParamField>
+
+## Azure credential options
+
+<ParamField name="--azure-credential-type" type="string" required={false}>
+  Short alias: `-act`
+
+  Selects the Azure credential type. When omitted, `DefaultAzureCredential` is used.
+
+  Accepted values:
+
+  | Value | Description |
+  |-------|-------------|
+  | `azure-cli` | Authenticate using the Azure CLI (`az login`). |
+  | `azure-powershell` | Authenticate using Azure PowerShell (`Connect-AzAccount`). |
+  | `managed-identity` | Authenticate using a managed identity assigned to the compute resource. |
+  | `workload-identity` | Authenticate using a Kubernetes workload identity federation token. |
+</ParamField>
+
+<ParamField name="--managed-identity-client-id" type="string" required={false}>
+  Short alias: `-mici`
+
+  The client ID of a user-assigned managed identity. Use this when `--azure-credential-type managed-identity` is set and you want to target a specific user-assigned identity.
+</ParamField>
+
+<ParamField name="--managed-identity-resource-id" type="string" required={false}>
+  Short alias: `-miri`
+
+  The full Azure resource ID of a user-assigned managed identity. Use as an alternative to `--managed-identity-client-id` when you need to identify the managed identity by resource ID.
+</ParamField>
+
+## Full example
+
+The following example signs all files in `C:\build\artifacts` using workload identity in a GitHub Actions environment.
+
+```powershell
+sign code artifact-signing `
+  --artifact-signing-endpoint "https://eus.codesigning.azure.net/" `
+  --artifact-signing-account "my-signing-account" `
+  --artifact-signing-certificate-profile "my-cert-profile" `
+  --azure-credential-type workload-identity `
+  --base-directory "C:\build\artifacts" `
+  --timestamp-url "http://timestamp.acs.microsoft.com" `
+  --verbosity Information `
+  "**\*.dll" "**\*.exe" "**\*.msix"
+```
+
+## Obsolete alias: trusted-signing
+
+The `trusted-signing` command is functionally identical to `artifact-signing` but uses the `--trusted-signing-*` prefix for its provider-specific flags. If you have existing pipeline scripts that use the old command, the equivalent invocation looks like this:
+
+```powershell
+sign code trusted-signing `
+  --trusted-signing-endpoint "https://eus.codesigning.azure.net/" `
+  --trusted-signing-account "my-signing-account" `
+  --trusted-signing-certificate-profile "my-cert-profile" `
+  --azure-credential-type workload-identity `
+  <file(s)>
+```
+
+Update your scripts to use `artifact-signing` with the `--artifact-signing-*` flags.

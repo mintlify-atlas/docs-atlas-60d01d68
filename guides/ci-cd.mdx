@@ -1,0 +1,249 @@
+---
+title: "Integrate Sign CLI into CI/CD pipelines"
+description: "Step-by-step guide to add Sign CLI code signing to GitHub Actions and Azure DevOps Pipelines using OIDC or service principal authentication."
+---
+
+Adding code signing to your CI/CD pipeline is a best practice for shipping trustworthy software. Sign CLI is designed specifically for this use case: it runs as a command-line tool that you install on your build agent, and it integrates with Azure Key Vault or Azure Artifact Signing for secure, HSM-backed signing without storing private keys on the agent.
+
+The recommended pattern is to separate your build and signing stages. Build on a Linux agent for speed and cost efficiency, publish the unsigned artifacts, then sign on a Windows agent in a separate stage or job. Isolating signing from the build stage limits the exposure of signing credentials to a smaller, controlled environment.
+
+<Tip>
+Use OIDC (federated identity) authentication wherever possible. OIDC eliminates the need for long-lived client secrets by issuing short-lived tokens that are scoped to a specific pipeline run. Both GitHub Actions and Azure DevOps support OIDC with Azure.
+</Tip>
+
+## Required secrets and variables
+
+Before configuring your pipeline, make sure you have the following values available as pipeline secrets or protected variables:
+
+| Name | Description |
+|---|---|
+| `KEY_VAULT_URL` | The HTTPS URL of your Azure Key Vault (e.g., `https://my-vault.vault.azure.net`) |
+| `KEY_VAULT_CERTIFICATE_ID` | The name of the signing certificate in Key Vault |
+| `AZURE_CLIENT_ID` | The client ID (application ID) of the service principal or federated app registration |
+| `AZURE_TENANT_ID` | Your Azure AD tenant ID |
+
+`KEY_VAULT_URL` and `KEY_VAULT_CERTIFICATE_ID` do not contain secrets themselves, but keeping them as pipeline variables makes it easy to change them without editing the pipeline YAML.
+
+## Pipeline examples
+
+<Tabs>
+  <Tab title="GitHub Actions">
+    The following workflow builds a .NET library, publishes the packages as a build artifact, and then signs them in a separate `sign` job using OIDC authentication with Azure CLI.
+
+    The `sign` job requests the `id-token: write` permission, which is required for OIDC token issuance. It runs on `windows-latest` because Authenticode signing (`.dll`, `.exe`) requires Windows.
+
+    ```yaml
+    name: Build and Sign
+
+    on:
+      push:
+        branches: ["main"]
+      pull_request:
+        branches: ["main"]
+
+    jobs:
+      build:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v3
+
+          - name: Setup .NET
+            uses: actions/setup-dotnet@v3
+            with:
+              dotnet-version: 6.x
+
+          - name: Build package
+            run: dotnet pack --configuration Release src/AClassLibrary/AClassLibrary.csproj
+
+          # Publish the file list and unsigned packages as artifacts
+          - name: Upload signing file list
+            uses: actions/upload-artifact@v3
+            with:
+              name: config
+              path: config
+
+          - name: Upload build artifacts
+            uses: actions/upload-artifact@v3
+            with:
+              name: BuildArtifacts
+              path: src/AClassLibrary/bin/Release/**/*.nupkg
+
+      sign:
+        needs: build
+        runs-on: windows-latest # Authenticode signing requires Windows
+        if: ${{ github.ref == 'refs/heads/main' }} # Only sign on pushes to main
+        permissions:
+          id-token: write # Required for OIDC token issuance
+
+        steps:
+          - name: Download signing config
+            uses: actions/download-artifact@v3
+            with:
+              name: config
+              path: config
+
+          - name: Download build artifacts
+            uses: actions/download-artifact@v3
+            with:
+              name: BuildArtifacts
+              path: BuildArtifacts
+
+          - name: Setup .NET
+            uses: actions/setup-dotnet@v3
+            with:
+              dotnet-version: "9.x"
+
+          - name: Install Sign CLI tool
+            run: dotnet tool install --tool-path . --prerelease sign
+
+          # Log in to Azure using OIDC (no client secret required)
+          - name: Azure CLI login
+            uses: azure/login@v1
+            with:
+              allow-no-subscriptions: true
+              client-id: ${{ secrets.AZURE_CLIENT_ID }}
+              tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+
+          - name: Sign artifacts
+            shell: pwsh
+            run: >
+              ./sign code azure-key-vault
+              **/*.nupkg
+              --base-directory "${{ github.workspace }}/BuildArtifacts"
+              --file-list "${{ github.workspace }}/config/filelist.txt"
+              --publisher-name "Contoso"
+              --description "One Sign CLI demo"
+              --description-url "https://github.com/dotnet/sign"
+              --azure-credential-type "azure-cli"
+              --azure-key-vault-url "${{ secrets.KEY_VAULT_URL }}"
+              --azure-key-vault-certificate "${{ secrets.KEY_VAULT_CERTIFICATE_ID }}"
+
+          - name: Upload signed artifacts
+            uses: actions/upload-artifact@v3
+            with:
+              name: SignedArtifacts
+              path: BuildArtifacts
+    ```
+
+    **Key points for the GitHub Actions workflow:**
+
+    - The `sign` job only runs on pushes to `main`, not on pull requests. This prevents signing unreviewed code.
+    - The `azure/login@v1` action uses OIDC with `client-id` and `tenant-id` — no client secret is stored.
+    - `--azure-credential-type azure-cli` tells Sign CLI to use the Azure CLI session established by the login step.
+    - The build and sign jobs run on separate agents. The Linux build agent never has access to signing credentials.
+  </Tab>
+  <Tab title="Azure DevOps">
+    The following pipeline builds a .NET library and signs packages in a separate `CodeSign` stage that only runs on non-pull-request builds. It uses a variable group named `Sign Client Credentials` to store secrets.
+
+    ```yaml
+    trigger:
+      - main
+      - rel/*
+
+    pr:
+      - main
+      - rel/*
+
+    stages:
+      - stage: Build
+        jobs:
+          - job: Build
+            pool:
+              vmImage: ubuntu-latest
+            variables:
+              BuildConfiguration: Release
+
+            steps:
+              - task: UseDotNet@2
+                displayName: "Use .NET SDK 6.x"
+                inputs:
+                  version: 6.x
+
+              - task: DotNetCoreCLI@2
+                inputs:
+                  command: pack
+                  packagesToPack: src/AClassLibrary/AClassLibrary.csproj
+                  configuration: $(BuildConfiguration)
+                  packDirectory: $(Build.ArtifactStagingDirectory)/Packages
+                  verbosityPack: Minimal
+                displayName: Build package
+
+              # Publish unsigned packages and file list for the signing stage
+              - publish: $(Build.ArtifactStagingDirectory)/Packages
+                displayName: Publish build artifacts
+                artifact: BuildPackages
+
+              - publish: config
+                displayName: Publish signing file list
+                artifact: config
+
+      - stage: CodeSign
+        dependsOn: Build
+        # Only sign on pushes — skip signing on pull requests
+        condition: and(succeeded('Build'), not(eq(variables['build.reason'], 'PullRequest')))
+        jobs:
+          - job: CodeSign
+            displayName: Code signing
+            pool:
+              vmImage: windows-latest # Authenticode signing requires Windows
+            variables:
+              - group: Sign Client Credentials # Variable group containing signing secrets
+
+            steps:
+              - download: current
+                artifact: config
+                displayName: Download signing file list
+
+              - download: current
+                artifact: BuildPackages
+                displayName: Download build artifacts
+
+              - task: UseDotNet@2
+                displayName: "Use .NET SDK 6.x"
+                inputs:
+                  version: 6.x
+
+              - task: DotNetCoreCLI@2
+                inputs:
+                  command: custom
+                  custom: tool
+                  arguments: install --tool-path . sign --version 0.9.0-beta.23127.3
+                displayName: Install Sign CLI tool
+
+              - pwsh: |
+                  .\sign code azure-key-vault `
+                  "**/*.nupkg" `
+                  --base-directory "$(Pipeline.Workspace)\BuildPackages" `
+                  --file-list "$(Pipeline.Workspace)\config\filelist.txt" `
+                  --publisher-name "Contoso" `
+                  --description "One Sign CLI demo" `
+                  --description-url "https://github.com/dotnet/sign" `
+                  --azure-key-vault-tenant-id "$(SignTenantId)" `
+                  --azure-key-vault-client-id "$(SignClientId)" `
+                  --azure-key-vault-client-secret '$(SignClientSecret)' `
+                  --azure-key-vault-certificate "$(SignKeyVaultCertificate)" `
+                  --azure-key-vault-url "$(SignKeyVaultUrl)"
+                displayName: Sign packages
+
+              - publish: $(Pipeline.Workspace)/BuildPackages
+                displayName: Publish signed packages
+                artifact: SignedPackages
+    ```
+
+    **Key points for the Azure DevOps pipeline:**
+
+    - The `CodeSign` stage depends on `Build` and is skipped for pull requests via the `condition` field.
+    - Secrets are stored in a variable group (`Sign Client Credentials`) and referenced as `$(SignTenantId)`, `$(SignClientId)`, etc. Never hardcode credentials in the YAML.
+    - The signing job runs on `windows-latest`. The build job runs on `ubuntu-latest` and has no access to signing credentials.
+    - The Azure DevOps example uses a service principal with `--azure-key-vault-tenant-id`, `--azure-key-vault-client-id`, and `--azure-key-vault-client-secret`. To use OIDC instead, configure a federated credential on your app registration and use the `AzureCLI@2` task to authenticate before running Sign CLI with `--azure-credential-type azure-cli`.
+  </Tab>
+</Tabs>
+
+## Best practices
+
+- **Separate build and signing stages**: run signing in its own job or stage on a dedicated Windows agent. This ensures signing credentials are never accessible to the build environment.
+- **Prefer OIDC over client secrets**: OIDC tokens are short-lived and scoped to the pipeline run. They cannot be exfiltrated and reused. Use `azure/login` (GitHub Actions) or federated credentials (Azure DevOps) to avoid storing `AZURE_CLIENT_SECRET`.
+- **Store secrets in protected variable groups**: in Azure DevOps, use a variable group with secret variables. In GitHub Actions, use repository or organization secrets. Never embed secrets directly in YAML files.
+- **Isolate secrets from the build stage**: do not reference signing credentials in the build job. Only the signing stage should have access.
+- **Sign only on trusted branches**: add a condition (e.g., `if: github.ref == 'refs/heads/main'`) so that signing only runs on pushes to your main or release branches, not on every pull request.
+- **Use a file list**: provide a `--file-list` to control exactly which files inside containers (such as NuGet packages) are signed. This avoids accidentally signing test DLLs or other files that should not be signed.

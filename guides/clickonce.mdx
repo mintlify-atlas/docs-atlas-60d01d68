@@ -1,0 +1,97 @@
+---
+title: "Sign ClickOnce and VSTO applications"
+description: "Sign ClickOnce deployment manifests and VSTO add-ins including all nested executables and manifests with Sign CLI in the correct inside-out order."
+---
+
+Signing a ClickOnce application or VSTO add-in is more involved than signing a single file. A ClickOnce package contains multiple interdependent artifacts: the underlying `.exe` and `.dll` assemblies, an application manifest (`.exe.manifest` or `.dll.manifest`), and a deployment manifest (`.application` or `.vsto`). Each layer must be signed in the correct order — from the innermost files outward — because each manifest contains a hash of the files it references. Signing an outer manifest before its referenced files would invalidate those hashes.
+
+Sign CLI automates this entire process. When you pass a deployment manifest as the signing target and the rest of the package files are present alongside it, Sign CLI detects them, signs the executables and DLLs first, then the application manifest, and finally the deployment manifest.
+
+<Note>
+ClickOnce signing uses `Mage` (Manifest Generation and Editing tool), which requires the .NET Framework to be installed on the signing machine. Run the signing step on a Windows agent with .NET Framework available.
+</Note>
+
+<Warning>
+All manifests in a ClickOnce application must be signed with the same certificate. Signing different parts of the package with different certificates will prevent the application from installing.
+</Warning>
+
+## Supported file types
+
+- `.application` — ClickOnce deployment manifests
+- `.vsto` — VSTO (Visual Studio Tools for Office) deployment manifests
+
+## Scenario 1: Sign a full ClickOnce package
+
+Use this approach when you have the entire publish folder available — including the deployment manifest, application manifest, and all referenced binaries.
+
+Pass the deployment manifest as the file argument. Sign CLI will discover and sign all nested files automatically in the correct order.
+
+Use `--file-list` with a filter that matches all relevant files in the publish folder:
+
+```text filelist-clickonce.txt
+**/ProjectAddIn1.*
+**/setup.exe
+```
+
+Then run the signing command:
+
+```powershell
+./sign code azure-key-vault `
+  --azure-key-vault-url "https://my-vault.vault.azure.net" `
+  --azure-key-vault-certificate "my-code-signing-cert" `
+  --base-directory "C:\MyProject\publish" `
+  --file-list "C:\config\filelist-clickonce.txt" `
+  --publisher-name "Contoso" `
+  --description "My ClickOnce App" `
+  --description-url "https://contoso.com" `
+  **/*.application
+```
+
+Sign CLI will:
+
+1. Find all `.exe` and `.dll` files referenced by the application manifest and sign them
+2. Sign the application manifest (`.exe.manifest` or `.dll.manifest`)
+3. Sign the deployment manifest (`.application` or `.vsto`)
+
+## Scenario 2: Re-sign just the deployment manifest
+
+Use this approach when you need to update only the deployment manifest — for example, to change the deployment URL — without modifying any of the referenced application files.
+
+To trigger this mode, pass the deployment manifest as the file argument but do **not** have the rest of the package files present on disk alongside it. Sign CLI detects the missing files and updates only the signature on the deployment manifest.
+
+```powershell
+./sign code azure-key-vault `
+  --azure-key-vault-url "https://my-vault.vault.azure.net" `
+  --azure-key-vault-certificate "my-code-signing-cert" `
+  --publisher-name "Contoso" `
+  --description "My ClickOnce App" `
+  --description-url "https://contoso.com" `
+  MyApp.application
+```
+
+<Warning>
+Re-signing is strictly for updating an **already-signed** deployment manifest. You cannot re-sign a deployment manifest that points to unsigned application manifests — the package will be invalid. The referenced application manifest must already be signed before you re-sign the deployment manifest.
+</Warning>
+
+## Important requirements
+
+- **Same certificate for all manifests**: every manifest in the package — application manifest and deployment manifest — must be signed with the same certificate. Mixing certificates causes installation failures.
+- **Use `--file-list` with the filter pattern**: when signing a full package, use a file list with the pattern `**/ProjectAddIn1.*` and `**/setup.exe` (replace `ProjectAddIn1` with your project name) to ensure all relevant files are included.
+- **Windows agent required**: ClickOnce signing uses Mage, which is a Windows-only tool. Run signing on a Windows build agent.
+- **`.clickonce` file extension is not supported**: do not pass files with the `.clickonce` extension directly. Pass the `.application` or `.vsto` deployment manifest instead.
+
+## Example: VSTO add-in
+
+The process for VSTO add-ins is identical to ClickOnce applications. Use the `.vsto` deployment manifest as the signing target:
+
+```powershell
+./sign code azure-key-vault `
+  --azure-key-vault-url "https://my-vault.vault.azure.net" `
+  --azure-key-vault-certificate "my-code-signing-cert" `
+  --base-directory "C:\MyAddin\publish" `
+  --file-list "C:\config\filelist-vsto.txt" `
+  --publisher-name "Contoso" `
+  --description "My VSTO Add-in" `
+  --description-url "https://contoso.com" `
+  **/*.vsto
+```

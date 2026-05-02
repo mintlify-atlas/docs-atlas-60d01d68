@@ -1,81 +1,117 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
-icon: 'rocket'
+title: "Quickstart: sign your first artifact with Sign CLI"
+description: "Step-by-step guide to sign your first NuGet package or binary using Sign CLI and Azure Key Vault, from credential setup to signature verification."
 ---
 
-## Get started in three steps
+This guide walks you through signing a NuGet package using Sign CLI and Azure Key Vault. By the end you will have a signed artifact and understand the core options you need for any signing scenario. The same steps apply to other file types — just swap the file argument.
 
-Get your documentation site running locally and make your first customization.
+<Note>
+  Sign CLI requires a Windows x64 agent for Authenticode signing. If you are signing `.exe` or `.dll` files (including those inside `.nupkg` files), run these steps on a Windows machine or a Windows CI/CD agent.
+</Note>
 
-### Step 1: Set up your local environment
+<Steps>
+  <Step title="Install Sign CLI">
+    Open a command prompt in your artifacts directory and install Sign CLI as a .NET tool:
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```dotnetcli
+    dotnet tool install --tool-path . --prerelease sign
+    ```
 
-### Step 2: Deploy your changes
+    Verify the installation:
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    ```bash
+    sign --version
+    ```
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    See [Install Sign CLI](/installation) for prerequisites including the .NET 8 SDK and the VC++ runtime.
+  </Step>
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+  <Step title="Set up Azure credentials">
+    Sign CLI uses [`DefaultAzureCredential`](https://learn.microsoft.com/dotnet/azure/sdk/authentication/credential-chains?tabs=dac) to authenticate to Azure Key Vault. In practice this means you can use any of the following credential sources, and the SDK will try them in order:
 
-### Step 3: Go live
+    - **Azure CLI** — run `az login` on your local machine before signing
+    - **Service principal** — set `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_CLIENT_SECRET` (or `AZURE_CLIENT_CERTIFICATE_PATH`) as environment variables
+    - **Managed identity** — works automatically on Azure-hosted agents
+    - **GitHub Actions OIDC** — use `azure/login` with `allow-no-subscriptions: true` and pass `--azure-credential-type azure-cli`
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    For local development, the quickest path is `az login`:
+
+    ```bash
+    az login
+    ```
+
+    Your signing identity needs **Key Vault Reader** and **Key Vault Crypto User** roles (when using Azure RBAC), or a Key Vault access policy granting **Sign** (key) and **Get** (key and certificate) permissions.
+  </Step>
+
+  <Step title="Run the sign command">
+    Sign a NuGet package using the `azure-key-vault` subcommand. Replace the values in angle brackets with your own:
+
+    ```powershell
+    ./sign code azure-key-vault **/*.nupkg `
+      --base-directory "C:\artifacts" `
+      --azure-key-vault-url "https://<your-vault>.vault.azure.net/" `
+      --azure-key-vault-certificate "<your-certificate-name>" `
+      --publisher-name "Contoso" `
+      --description "Contoso library release" `
+      --description-url "https://contoso.com"
+    ```
+
+    The key options are:
+
+    | Option | Short form | Description |
+    |---|---|---|
+    | `--azure-key-vault-url` | `-kvu` | HTTPS URL of your Azure Key Vault |
+    | `--azure-key-vault-certificate` | `-kvc` | Name of the certificate in Key Vault |
+    | `--base-directory` | `-b` | Root directory for resolving relative file paths and globs |
+    | `--publisher-name` | `-pn` | Publisher name embedded in the signature |
+    | `--description` | `-d` | Description string embedded in the signature |
+    | `--description-url` | `-u` | URL embedded in the signature |
+
+    Sign CLI will recursively sign all `.dll` files inside the `.nupkg` first, then sign the package itself — no extra configuration needed.
+
+    <Tip>
+      For complex signing scenarios — for example, when you need to sign only a subset of files inside a container — use `--file-list` (`-fl`) to provide a text file containing glob patterns. Each line is a pattern; lines prefixed with `!` are exclusions. This is especially useful for ClickOnce packages where you need to control signing order.
+
+      ```powershell
+      ./sign code azure-key-vault **/*.nupkg `
+        --base-directory "C:\artifacts" `
+        --file-list "C:\config\filelist.txt" `
+        --azure-key-vault-url "https://<your-vault>.vault.azure.net/" `
+        --azure-key-vault-certificate "<your-certificate-name>"
+      ```
+    </Tip>
+  </Step>
+
+  <Step title="Verify the result">
+    After signing completes, confirm the signature was applied. For `.exe` or `.dll` files you can use PowerShell:
+
+    ```powershell
+    Get-AuthenticodeSignature .\MyApp.exe | Format-List
+    ```
+
+    For NuGet packages, extract the `.nupkg` (it is a ZIP file) and inspect the `.signature.p7s` file, or use the NuGet CLI:
+
+    ```bash
+    nuget verify -All MyPackage.1.0.0.nupkg
+    ```
+
+    A successful signature shows `Status: Valid` and the subject of your Key Vault certificate.
+  </Step>
+</Steps>
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Azure Key Vault guide" icon="key" href="/guides/azure-key-vault">
+    Set up your Key Vault, create an RSA-HSM certificate, and configure service principal permissions.
+  </Card>
+  <Card title="CI/CD integration" icon="gear" href="/guides/ci-cd">
+    Add signing as a separate job in your GitHub Actions or Azure DevOps pipeline.
+  </Card>
+  <Card title="Artifact Signing" icon="shield-check" href="/guides/artifact-signing">
+    Use Microsoft's managed Artifact Signing service instead of managing your own Key Vault.
+  </Card>
+  <Card title="ClickOnce signing" icon="arrow-pointer" href="/guides/clickonce">
+    Sign ClickOnce deployment manifests and all their contained files in the correct order.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

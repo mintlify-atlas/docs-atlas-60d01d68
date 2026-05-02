@@ -1,0 +1,113 @@
+---
+title: "Security best practices for code signing"
+description: "Recommendations for securely integrating Sign CLI into CI/CD pipelines, covering credential management, pipeline isolation, and Key Vault configuration."
+---
+
+Code signing credentials represent a high-value target: a compromised private key or service principal lets an attacker ship malware under your identity. Keeping those credentials out of reach—and limiting what they can do if they are stolen—is the foundation of a secure signing workflow. The practices below walk you through the minimum-permission identity model, the correct Key Vault configuration, and the pipeline patterns that keep your signing secrets isolated from the rest of your build.
+
+<Warning>
+  Do not use PFX files for production code signing. The CA/Browser Forum updated its baseline requirements in May 2022 to require hardware security modules (HSMs) for all new publicly trusted code signing certificates issued after June 2023. PFX-based private keys are targets in data breaches and their passwords can be cracked. Use Azure Key Vault with the RSA-HSM key type instead.
+</Warning>
+
+## Identity and permissions
+
+<Steps>
+  <Step title="Create a service principal with minimum permissions">
+    Create a dedicated [service principal](https://learn.microsoft.com/azure/active-directory/develop/howto-create-service-principal-portal) for signing. You do not need to assign any subscription-level roles to this identity—only access to your Key Vault is required.
+
+    Keep the service principal's credentials (client secret or federated identity) in your CI system's secret store. Never check them into source control or print them in build logs.
+  </Step>
+
+  <Step title="Follow Azure Key Vault best practices">
+    Review and apply [Microsoft's Key Vault best practices](https://learn.microsoft.com/azure/key-vault/general/best-practices) before granting any access. This includes enabling soft-delete and purge protection so that accidental or malicious key deletions can be recovered.
+
+    <Note>
+      The Premium SKU is required for code signing certificates. Standard SKU vaults do not support HSM-backed keys, which are mandatory for EV certificates and for all certificates issued after June 2023.
+    </Note>
+  </Step>
+
+  <Step title="Configure the minimum Key Vault permissions">
+    Grant only the permissions Sign CLI needs. Choose the model that matches your vault's authorization mode.
+
+    **Azure RBAC (recommended)**
+
+    Assign these two roles to your signing service principal, scoped to the Key Vault resource:
+
+    - `Key Vault Reader`
+    - `Key Vault Crypto User`
+
+    Full instructions: [Use Azure RBAC for Key Vault authorization](https://learn.microsoft.com/azure/key-vault/general/rbac-guide?tabs=azure-portal).
+
+    **Access policies (legacy)**
+
+    If your vault uses access policies instead of RBAC, [create an access policy](https://learn.microsoft.com/azure/key-vault/general/assign-access-policy?tabs=azure-portal) for your signing account with these permissions only:
+
+    | Permission area | Permission |
+    |---|---|
+    | Key — Cryptographic Operations | Sign |
+    | Key — Key Management Operations | Get *(public key only; not the private key)* |
+    | Certificate — Certificate Management Operations | Get |
+
+    Do not grant any other key, secret, or certificate permissions. Scope the policy to the individual certificate and key if your vault contains multiple assets.
+  </Step>
+</Steps>
+
+## Pipeline isolation
+
+<Accordion title="Isolate signing in a separate build stage">
+  Run signing in a dedicated stage or job that is separate from your compilation and test stages. This ensures that secrets available to the signing stage—Key Vault credentials, tenant IDs, client secrets—are never exposed to build tasks that run untrusted code or produce log output.
+
+  Sign CLI itself enforces a related constraint: all input and output files must be in a directory under your control. Do not sign files from untrusted or shared network paths.
+
+  ```yaml
+  # Example: GitHub Actions with a dedicated signing job
+  jobs:
+    build:
+      runs-on: ubuntu-latest
+      steps:
+        - uses: actions/checkout@v4
+        - run: dotnet build --configuration Release
+
+    sign:
+      runs-on: windows-latest
+      needs: build
+      # Signing secrets are only available in this job
+      steps:
+        - uses: actions/download-artifact@v4
+        - run: sign code azure-key-vault ...
+  ```
+</Accordion>
+
+<Accordion title="Execute Sign CLI as a standard user">
+  Sign CLI does not require elevated privileges. Run it as a standard (non-admin) user to limit the impact of any vulnerability in the tool or its dependencies. Elevation is never needed for the signing operation itself.
+</Accordion>
+
+<Accordion title="Ensure CLI and files are in a directory under your control">
+  Before invoking Sign CLI, verify that both the tool binary and all input/output files reside in a directory you own and control. Do not run the tool against files in shared or world-writable locations, as a malicious actor could substitute files between discovery and signing.
+</Accordion>
+
+## Authentication
+
+<Accordion title="Use OIDC authentication from GitHub Actions">
+  For GitHub Actions workflows, use OpenID Connect (OIDC) to authenticate to Azure instead of long-lived client secrets. OIDC tokens are short-lived and scoped to a single workflow run, so there is no credential to rotate or leak.
+
+  Follow Microsoft's guide: [Use the Azure Login action with OpenID Connect](https://learn.microsoft.com/azure/developer/github/connect-from-azure?tabs=azure-portal%2Cwindows#use-the-azure-login-action-with-openid-connect).
+
+  ```yaml
+  - name: Log in to Azure
+    uses: azure/login@v2
+    with:
+      client-id: ${{ secrets.AZURE_CLIENT_ID }}
+      tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+      subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+  - name: Sign artifacts
+    run: |
+      sign code azure-key-vault \
+        --azure-key-vault-url ${{ secrets.KEY_VAULT_URL }} \
+        --azure-key-vault-certificate ${{ secrets.CERTIFICATE_ID }} \
+        "**/*.dll"
+  ```
+
+  For Azure DevOps pipelines, use a service connection with a client secret stored as a secret pipeline variable, never as a plain-text variable.
+</Accordion>

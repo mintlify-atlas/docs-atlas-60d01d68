@@ -1,133 +1,76 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
-icon: 'star'
+title: "Sign CLI: Cloud-based code signing for .NET"
+description: "Sign CLI is a .NET tool for HSM-backed code signing of Authenticode, NuGet, VSIX, and ClickOnce artifacts via Azure Key Vault or Artifact Signing."
 ---
 
-## Setting up
+Sign CLI makes it easy to integrate secure, HSM-protected code signing into any CI/CD pipeline. Instead of managing local certificates or PFX files, Sign CLI delegates all cryptographic operations to Azure Key Vault or Azure Artifact Signing, ensuring your private keys never leave the HSM. It handles complex signing scenarios automatically — including nested containers like NuGet packages containing DLLs — signing everything inside-out in the correct order.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install Sign CLI as a .NET global tool in seconds using the dotnet CLI.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Sign your first artifact in minutes with a step-by-step walkthrough.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Azure Key Vault" icon="key" href="/guides/azure-key-vault">
+    Use your own Azure Key Vault certificate for Authenticode, NuGet, and more.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Artifact Signing" icon="shield-check" href="/guides/artifact-signing">
+    Sign with Azure Artifact Signing — Microsoft's managed code-signing service.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What Sign CLI does
 
-Everything you need to create world-class documentation.
+Sign CLI recursively searches directories and containers to find all signable files. For each file, it computes a digest and submits it — never the original content — to the signing backend. The returned signature is then incorporated in the appropriate format for that file type.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
+<CardGroup cols={3}>
+  <Card title="Authenticode" icon="file-code">
+    Signs `.exe`, `.dll`, `.msi`, `.msix`, `.ps1`, `.sys`, and all other PE and script files.
   </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
+  <Card title="NuGet Packages" icon="cube">
+    Signs `.nupkg` files and all `.dll` files nested inside them.
   </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
+  <Card title="VSIX Extensions" icon="puzzle-piece">
+    Signs Visual Studio extension packages and their inner assemblies.
   </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
+  <Card title="ClickOnce" icon="arrow-pointer">
+    Signs `.application` and `.vsto` deployment manifests and all contained files.
   </Card>
-</Columns>
+  <Card title="Cloud HSM Backends" icon="cloud">
+    Supports Azure Key Vault, Azure Artifact Signing, and local certificate stores.
+  </Card>
+  <Card title="CI/CD Ready" icon="gear">
+    Works with GitHub Actions and Azure DevOps Pipelines on Windows agents.
+  </Card>
+</CardGroup>
 
-## Make your content agent ready
+## Get started
 
-Make your docs work for humans and AI agents alike.
+<Steps>
+  <Step title="Install Sign CLI">
+    Install the tool from NuGet into your current directory:
+    ```bash
+    dotnet tool install --tool-path . --prerelease sign
+    ```
+  </Step>
+  <Step title="Set up Azure credentials">
+    Configure an Azure service principal or use your Azure CLI login. Sign CLI uses `DefaultAzureCredential` by default.
+  </Step>
+  <Step title="Run the signing command">
+    Sign your artifacts by pointing Sign CLI at your files and Key Vault certificate:
+    ```powershell
+    ./sign code azure-key-vault **/*.nupkg `
+      --base-directory "C:\artifacts" `
+      --azure-key-vault-url "https://my-vault.vault.azure.net/" `
+      --azure-key-vault-certificate "my-cert"
+    ```
+  </Step>
+  <Step title="Verify the signature">
+    Inspect the signed files using Windows Explorer, PowerShell, or `signtool verify` to confirm the signatures are applied.
+  </Step>
+</Steps>
 
-<Columns cols={2}>
-  <Card
-    title="Prompt component"
-    icon="robot"
-    href="/agent-ready/prompt"
-  >
-    Embed shareable AI prompts readers can copy or open in Cursor.
-  </Card>
-  <Card
-    title="Visibility"
-    icon="eye"
-    href="/agent-ready/visibility"
-  >
-    Show different content to humans and agents reading your docs.
-  </Card>
-  <Card
-    title="Contextual menu"
-    icon="bolt"
-    href="/agent-ready/contextual"
-  >
-    Give readers one-click access to Claude, ChatGPT, Cursor, and more.
-  </Card>
-  <Card
-    title="AI coding tools"
-    icon="wand-magic-sparkles"
-    href="/ai-tools/claude-code"
-  >
-    Set up Claude Code, Cursor, or Windsurf with Mintlify's skill.
-  </Card>
-</Columns>
-
-## Need inspiration?
-
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<Note>
+  Sign CLI currently requires a Windows x64 agent for Authenticode signing (`.exe`, `.dll`, etc.). NuGet and VSIX signing also works best on Windows to ensure nested PE files are signed.
+</Note>

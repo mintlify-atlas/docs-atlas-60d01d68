@@ -1,0 +1,53 @@
+---
+title: "Sign CLI: secure code signing for .NET pipelines"
+description: "Sign CLI is a .NET tool using HSM-backed keys in Azure Key Vault or Artifact Signing to sign Authenticode, NuGet, VSIX, and ClickOnce artifacts."
+---
+
+Sign CLI is a .NET tool that integrates HSM-protected code signing into CI/CD pipelines. Instead of managing local certificates or PFX files, Sign CLI delegates all cryptographic operations to a cloud-backed hardware security module (HSM). The CA/Browser Forum now requires that private keys for code signing certificates be stored in HSM-grade hardware — Sign CLI is designed from the ground up to meet this requirement. When you point Sign CLI at a container like a NuGet package, it recursively finds all signable files and signs them inside-out, starting with the most deeply nested files and working outward, so every layer of your artifact is correctly signed.
+
+## What Sign CLI does
+
+Sign CLI accepts a file path or glob pattern, recursively searches directories and containers for signable artifacts, computes a digest (hash) of each file's content, and submits that digest — never the original file — to the signing backend. The returned raw signature is then incorporated into whichever signature format is appropriate for that file type.
+
+## Signing backends
+
+Sign CLI supports three signing backends. Choose the one that matches your infrastructure.
+
+<CardGroup cols={3}>
+  <Card title="Azure Key Vault" icon="key">
+    Use your own Azure Key Vault with an RSA-HSM certificate. You control the vault, the certificate, and the access policy. Requires Azure Key Vault Premium SKU for certificates issued after June 2023.
+
+    Run with: `sign code azure-key-vault --help`
+  </Card>
+  <Card title="Artifact Signing" icon="shield-check">
+    Use Azure Artifact Signing (formerly Trusted Signing), Microsoft's managed code-signing service. Certificates and keys are fully managed for you.
+
+    Run with: `sign code artifact-signing --help`
+  </Card>
+  <Card title="Certificate store" icon="building-columns">
+    Use a certificate from the local Windows certificate store or a PFX file. Best for local development and testing scenarios.
+
+    Run with: `sign code certificate-store --help`
+  </Card>
+</CardGroup>
+
+## Supported file types
+
+Sign CLI can sign the following artifact types:
+
+| Category | File types |
+|---|---|
+| Authenticode (PE and scripts) | `.exe`, `.dll`, `.sys`, `.vxd`, `.msi`, `.msp`, `.msm`, `.cab`, `.appx`, `.appxbundle`, `.msix`, `.msixbundle`, `.ps1`, `.psm1`, and all other PE files |
+| Visual Studio extensions | `.vsix` |
+| NuGet packages | `.nupkg` |
+| ClickOnce | `.application`, `.vsto` deployment manifests and their contained manifests and binaries |
+
+## Project background
+
+Sign CLI is a [.NET Foundation](https://dotnetfoundation.org/) project released under the [MIT license](https://opensource.org/licenses/MIT). It was created to replace the legacy `SignClient.exe` upload-based signing service and to provide a modern, open-source path to meeting HSM storage requirements for code signing certificates.
+
+The current version supports RSA PKCS #1 v1.5 signing. ECDSA is not supported — the Microsoft Trusted Root Program does not support ECDSA for code signing certificates.
+
+<Note>
+  Authenticode signing (`.exe`, `.dll`, and other PE file types) requires a Windows x64 agent. Sign CLI itself requires .NET 8 or later.
+</Note>

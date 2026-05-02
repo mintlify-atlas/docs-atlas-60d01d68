@@ -1,0 +1,114 @@
+---
+title: "Sign artifacts with a local certificate store"
+description: "Use a local Windows certificate store or PFX file to sign code artifacts with Sign CLI for development, testing, and on-premises scenarios."
+---
+
+The `certificate-store` subcommand lets you sign artifacts using a certificate from your local Windows certificate store or a PFX file on disk. This is useful for development and testing workflows where you do not have access to a cloud key management service, or for on-premises signing scenarios.
+
+<Warning>
+Local certificate store and PFX-based signing are **not recommended for production**. Unlike Azure Key Vault, PFX files and Windows certificate stores do not provide HSM protection for your private key. Anyone with access to the PFX file and password can sign with your certificate. Use a cloud HSM-backed signing solution for production workloads.
+</Warning>
+
+## Required options
+
+The `certificate-store` subcommand requires the `--certificate-fingerprint` option to identify which certificate to use. This is required even when a PFX file is specified, because a certificate container may hold multiple certificates.
+
+| Option | Short form | Required | Description |
+|---|---|---|---|
+| `--certificate-fingerprint` | `-cfp` | Yes | SHA-256, SHA-384, or SHA-512 hex fingerprint of the signing certificate |
+| `--certificate-file` | `-cf` | No | Path to a PFX file containing the certificate and private key |
+| `--password` | `-p` | No | Password for the PFX file |
+| `--crypto-service-provider` | `-csp` | No | Name of the Cryptographic Service Provider (CSP) for hardware token signing |
+| `--key-container` | `-k` | No | Name of the private key container within the CSP |
+| `--use-machine-key-container` | `-km` | No | Use the machine-level key container instead of the user-level container (default: `false`) |
+| `--interactive` | `-i` | No | Allow interactive prompts, such as PIN entry for hardware tokens (default: `false`) |
+
+## Certificate fingerprint formats
+
+The `--certificate-fingerprint` option accepts a hex-encoded certificate thumbprint. Sign CLI automatically determines the hash algorithm from the length of the value:
+
+| Algorithm | Hex character count | Example length |
+|---|---|---|
+| SHA-256 | 64 characters | `a1b2c3...` (64 hex chars) |
+| SHA-384 | 96 characters | `a1b2c3...` (96 hex chars) |
+| SHA-512 | 128 characters | `a1b2c3...` (128 hex chars) |
+
+You can find the fingerprint for a certificate in Windows by opening it in the Certificate Manager (`certmgr.msc`) and viewing the Details tab, or by running:
+
+```powershell
+Get-ChildItem Cert:\CurrentUser\My | Select-Object Subject, Thumbprint
+```
+
+<Note>
+`--crypto-service-provider` and `--key-container` must always be used together. Specifying one without the other is an error.
+</Note>
+
+## Example commands
+
+<Tabs>
+  <Tab title="PFX file">
+    Sign using a PFX file on disk. Provide the certificate fingerprint to identify which certificate to use from the file.
+
+    ```powershell
+    ./sign code certificate-store `
+      --certificate-fingerprint "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2" `
+      --certificate-file "C:\certs\my-cert.pfx" `
+      --password "my-pfx-password" `
+      --publisher-name "Contoso" `
+      --description "My application" `
+      --description-url "https://contoso.com" `
+      **/*.dll
+    ```
+
+    <Warning>
+    Avoid storing your PFX password in scripts or source control. Pass it via a secret environment variable or an interactive prompt.
+    </Warning>
+  </Tab>
+  <Tab title="Windows certificate store">
+    Sign using a certificate already installed in your Windows certificate store. No `--certificate-file` is needed — Sign CLI looks up the certificate by fingerprint.
+
+    ```powershell
+    ./sign code certificate-store `
+      --certificate-fingerprint "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2" `
+      --publisher-name "Contoso" `
+      --description "My application" `
+      --description-url "https://contoso.com" `
+      **/*.exe
+    ```
+  </Tab>
+  <Tab title="CSP / hardware token">
+    Sign using a certificate on a hardware token (such as a USB security key) through a Cryptographic Service Provider. Both `--crypto-service-provider` and `--key-container` are required together.
+
+    ```powershell
+    ./sign code certificate-store `
+      --certificate-fingerprint "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2" `
+      --crypto-service-provider "eToken Base Cryptographic Provider" `
+      --key-container "my-signing-key" `
+      --interactive `
+      --publisher-name "Contoso" `
+      --description "My application" `
+      --description-url "https://contoso.com" `
+      **/*.exe
+    ```
+
+    Use `--interactive` when signing with a hardware token that requires PIN entry. Use `--use-machine-key-container` if your key is stored in the machine-level container rather than the current user's container.
+  </Tab>
+</Tabs>
+
+## Shared signing options
+
+The following options are available on all `sign code` subcommands, including `certificate-store`:
+
+| Option | Short form | Default | Description |
+|---|---|---|---|
+| `--base-directory` | `-b` | Current directory | Base directory for resolving relative file paths and glob patterns |
+| `--file-list` | `-fl` | — | Path to a file containing glob patterns to include or exclude |
+| `--description` | `-d` | — | Description embedded in the signature |
+| `--description-url` | `-u` | — | URL embedded in the signature |
+| `--publisher-name` | `-pn` | — | Publisher name embedded in the signature |
+| `--timestamp-url` | `-t` | `http://timestamp.acs.microsoft.com` | RFC 3161 timestamp server URL |
+| `--file-digest` | `-fd` | `sha256` | Hash algorithm for file signing |
+| `--timestamp-digest` | `-td` | `sha256` | Hash algorithm for timestamping |
+| `--max-concurrency` | `-m` | `4` | Maximum number of files to sign concurrently |
+| `--output` | `-o` | — | Output directory for signed files (defaults to in-place signing) |
+| `--verbosity` | `-v` | — | Logging verbosity level |

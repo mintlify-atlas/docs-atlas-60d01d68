@@ -1,0 +1,107 @@
+---
+title: "sign code — shared options and exit codes reference"
+description: "All shared options on the sign code command that apply to every signing provider subcommand: azure-key-vault, artifact-signing, and certificate-store."
+---
+
+`sign code` is the parent command for all code-signing operations. Every option defined on `sign code` is automatically inherited by its subcommands — `azure-key-vault`, `artifact-signing`, and `certificate-store` — so you only need to learn these options once. You pass them alongside any subcommand-specific flags when you invoke a subcommand.
+
+## Command structure
+
+```text
+sign code <subcommand> [shared options] [subcommand options] <file(s)>
+```
+
+`<file(s)>` accepts one or more file paths or glob patterns. When you supply a glob pattern it must be relative (not rooted) and is resolved against `--base-directory`.
+
+## Options
+
+<ParamField name="--application-name" type="string" required={false}>
+  Short alias: `-an`
+
+  The application name embedded in the Authenticode signature. Optional free-form string.
+</ParamField>
+
+<ParamField name="--base-directory" type="path" required={false} default="Current working directory">
+  Short alias: `-b`
+
+  The root directory used to resolve relative file paths and glob patterns. The value must be an absolute (rooted) path. Sign CLI rejects relative paths and exits with code `1`.
+
+  ```powershell
+  --base-directory "C:\build\output"
+  ```
+</ParamField>
+
+<ParamField name="--description" type="string" required={false}>
+  Short alias: `-d`
+
+  A human-readable description of the signed content, embedded in the Authenticode signature.
+</ParamField>
+
+<ParamField name="--description-url" type="url" required={false}>
+  Short alias: `-u`
+
+  A URL pointing to more information about the signed content. Must be a valid absolute HTTP or HTTPS URL.
+</ParamField>
+
+<ParamField name="--file-digest" type="string" required={false} default="SHA256">
+  Short alias: `-fd`
+
+  The hash algorithm used to digest file content before signing. Accepted values: `SHA256`, `SHA384`, `SHA512`.
+</ParamField>
+
+<ParamField name="--file-list" type="path" required={false}>
+  Short alias: `-fl`
+
+  Path to a text file containing additional file paths or glob patterns to sign, one per line. Lines starting with `!` are treated as exclusion patterns. The path can be absolute or relative to `--base-directory`.
+</ParamField>
+
+<ParamField name="--recurse-containers" type="boolean" required={false} default="true">
+  Short alias: `-rc`
+
+  When `true`, Sign CLI recurses into container formats (NuGet packages, VSIX extensions, MSIX bundles, etc.) and signs nested signable files before signing the outer container itself. Set to `false` to sign only the top-level file.
+</ParamField>
+
+<ParamField name="--max-concurrency" type="integer" required={false} default="4">
+  Short alias: `-m`
+
+  Maximum number of files signed concurrently. Must be an integer greater than or equal to `1`. Higher values can improve throughput when signing many small files; very high values may exhaust available Key Vault request quota.
+</ParamField>
+
+<ParamField name="--output" type="path" required={false}>
+  Short alias: `-o`
+
+  Directory where signed copies of the files are written. When omitted, files are signed in place, overwriting the originals.
+</ParamField>
+
+<ParamField name="--publisher-name" type="string" required={false}>
+  Short alias: `-pn`
+
+  The publisher name embedded in the Authenticode signature.
+</ParamField>
+
+<ParamField name="--timestamp-url" type="url" required={false} default="http://timestamp.acs.microsoft.com">
+  Short alias: `-t`
+
+  URL of the RFC 3161 timestamp authority. Must be a valid absolute HTTP or HTTPS URL. Timestamping ensures the signature remains valid after the signing certificate expires.
+</ParamField>
+
+<ParamField name="--timestamp-digest" type="string" required={false} default="SHA256">
+  Short alias: `-td`
+
+  The hash algorithm used when requesting a timestamp. Accepted values: `SHA256`, `SHA384`, `SHA512`.
+</ParamField>
+
+<ParamField name="--verbosity" type="string" required={false}>
+  Short alias: `-v`
+
+  Controls the verbosity of log output. Accepted values map to `Microsoft.Extensions.Logging.LogLevel`: `Trace`, `Debug`, `Information`, `Warning`, `Error`, `Critical`, `None`.
+</ParamField>
+
+## Exit codes
+
+| Code | Name | Meaning |
+|------|------|---------|
+| `0` | `Success` | All files were signed successfully. |
+| `1` | `InvalidOptions` | One or more options had an invalid value (e.g., a non-rooted `--base-directory` or a concurrency value below `1`). |
+| `2` | `Failed` | Signing failed due to a runtime error such as a credential or Key Vault problem. |
+| `3` | `NoInputsFound` | No signable files were found matching the supplied paths or patterns, or one or more specified files did not exist. |

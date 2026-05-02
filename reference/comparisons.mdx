@@ -1,0 +1,60 @@
+---
+title: "Comparing Sign CLI with NuGet CLI and the dotnet CLI"
+description: "Feature and platform comparison of Sign CLI, NuGet CLI, and dotnet CLI for signing NuGet packages, including cloud HSM support and container signing."
+---
+
+When you need to sign NuGet packages, you have three official tools to choose from: NuGet CLI, dotnet CLI, and Sign CLI. All three can produce a signed `.nupkg`, but they differ significantly in where the private key lives, which platforms they run on, and what they sign. The primary reason to choose Sign CLI is **cloud HSM support**: it is the only tool that can sign using a key protected by Azure Key Vault or Azure Artifact Signing, and it is the only tool that signs the files _inside_ a package as well as the package itself.
+
+## Features comparison
+
+| Feature | NuGet CLI | dotnet CLI | Sign CLI |
+|---------|-----------|------------|---------|
+| Use signing certificate from the file system | ✔️ | ✔️ | ❌ |
+| Use signing certificate from a local store | ✔️ | ✔️ | ❌ |
+| Use signing certificate from Azure Key Vault | ❌ | ❌ | ✔️ |
+| Identify signing certificate by fingerprint | ✔️ | ✔️ | ❌ |
+| Identify signing certificate by subject name | ✔️ | ✔️ | ❌ |
+| Identify signing certificate by name (user-defined) | ❌ | ❌ | ✔️ |
+| Can skip timestamping | ✔️ | ✔️ | ❌ |
+| Opt-in required to overwrite already signed package | ✔️ | ✔️ | ❌ |
+| Can sign files (e.g. `.dll`) inside package | ❌ | ❌ | ✔️ |
+| Can verify signed package | ✔️ | ✔️ | ❌ |
+
+## Platform support
+
+| Platform | NuGet CLI | dotnet CLI | Sign CLI |
+|----------|-----------|------------|---------|
+| Windows x86 | ✔️ | ✔️ | ❌ |
+| Windows x64 | ✔️ | ✔️ | ✔️ |
+| Windows ARM64 | ❌ | ✔️ | ❌ |
+| Linux | ❌ | ✔️\* | ❌ |
+| macOS | ❌ | ✔️\* | ❌ |
+
+\* dotnet CLI can sign NuGet packages on Linux and macOS, but it signs only the package envelope — not the files inside it (e.g., DLLs). Because Authenticode signing is only available on Windows, signing a NuGet package on Linux or macOS can produce a signed package that contains unsigned files. See [NuGet/Home#12362](https://github.com/NuGet/Home/issues/12362) for details.
+
+<Note>
+  If you need to sign the files inside a NuGet package on Linux or macOS, you must run the signing step on a Windows x64 agent. A common pattern is to build on any platform, transfer the output to a Windows agent, sign there, and then publish the signed artifacts.
+</Note>
+
+## Requirements
+
+| Requirement | NuGet CLI | dotnet CLI | Sign CLI |
+|-------------|-----------|------------|---------|
+| .NET Framework | ✔️ (>= 4.7.2) | ❌ | ❌ |
+| .NET SDK | ❌ | ✔️ (>= 5 on Windows, >= 7 on Linux, N/A on macOS) | ❌ |
+| .NET Runtime | ❌ | ❌ | ✔️ (>= 6) |
+
+## Summary
+
+Use **NuGet CLI** or **dotnet CLI** when your private key is on the local machine or in a local certificate store, you need to verify signatures, or you are running on a platform other than Windows x64.
+
+Use **Sign CLI** when:
+
+- Your private key is in Azure Key Vault or Azure Artifact Signing and must never leave the HSM.
+- You need to sign the DLLs, executables, or other Authenticode files _inside_ a NuGet package, VSIX, or MSIX bundle in addition to signing the outer container.
+- You are signing a variety of artifact types — PE files, NuGet packages, VSIX extensions, ClickOnce manifests — in the same pipeline step.
+
+## References
+
+- [sign command (NuGet CLI)](https://learn.microsoft.com/nuget/reference/cli-reference/cli-ref-sign)
+- [dotnet nuget sign](https://learn.microsoft.com/dotnet/core/tools/dotnet-nuget-sign)

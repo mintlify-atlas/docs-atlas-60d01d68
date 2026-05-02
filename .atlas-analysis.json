@@ -1,0 +1,96 @@
+{
+  "projectType": "cli-tool",
+  "projectName": "Sign CLI",
+  "projectDescription": "A .NET CLI tool for cloud-based code signing of Authenticode, NuGet, VSIX, and ClickOnce artifacts using Azure Key Vault or Artifact Signing.",
+  "theme": "aspen",
+  "primaryColor": "#6c6c6c",
+  "lightColor": "#080808",
+  "darkColor": "#f3f3f3",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/azure-key-vault",
+              "guides/artifact-signing",
+              "guides/certificate-store",
+              "guides/file-globbing",
+              "guides/clickonce",
+              "guides/ci-cd"
+            ]
+          },
+          {
+            "group": "Security",
+            "pages": [
+              "security/best-practices",
+              "security/azure-setup"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Reference",
+        "groups": [
+          {
+            "group": "Commands",
+            "pages": [
+              "reference/sign-code",
+              "reference/azure-key-vault",
+              "reference/artifact-signing",
+              "reference/certificate-store"
+            ]
+          },
+          {
+            "group": "Supported Formats",
+            "pages": [
+              "reference/supported-formats",
+              "reference/comparisons"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Cloud HSM-based code signing via Azure Key Vault and Artifact Signing",
+    "Supports Authenticode (PE files, MSIX, scripts), NuGet packages, VSIX, and ClickOnce",
+    "Inside-out container signing (automatically signs nested files in correct order)",
+    "Multiple Azure credential types: Azure CLI, Managed Identity, Workload Identity",
+    "Parallel signing with configurable concurrency",
+    "File list globbing with include/exclude patterns",
+    "RFC 3161 timestamping support"
+  ],
+  "publicApiSurface": [
+    "sign code azure-key-vault",
+    "sign code artifact-signing",
+    "sign code certificate-store",
+    "--azure-key-vault-url / -kvu",
+    "--azure-key-vault-certificate / -kvc",
+    "--artifact-signing-endpoint / -ase",
+    "--artifact-signing-account / -asa",
+    "--artifact-signing-certificate-profile / -ascp",
+    "--certificate-fingerprint / -cfp",
+    "--base-directory / -b",
+    "--file-list / -fl",
+    "--file-digest / -fd",
+    "--timestamp-url / -t",
+    "--timestamp-digest / -td",
+    "--max-concurrency / -m",
+    "--azure-credential-type / -act",
+    "--managed-identity-client-id / -mici",
+    "--recurse-containers / -rc",
+    "--output / -o",
+    "--verbosity / -v"
+  ]
+}

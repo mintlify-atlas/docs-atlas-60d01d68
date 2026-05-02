@@ -1,0 +1,65 @@
+---
+title: "Install Sign CLI as a .NET dotnet tool"
+description: "Install Sign CLI as a .NET global tool from NuGet. Covers prerequisites: .NET 8 SDK, Windows x64, and the Microsoft Visual C++ 14 runtime."
+---
+
+Sign CLI is distributed as a .NET tool on NuGet.org and installs in seconds using the `dotnet` CLI. Before you install, make sure your machine meets the prerequisites below — missing the VC++ runtime in particular can cause silent failures when signing PE files.
+
+## Prerequisites
+
+You need all three of the following before Sign CLI will work correctly:
+
+<Steps>
+  <Step title="Windows x64 (mainstream support)">
+    Sign CLI requires an up-to-date x64-based version of Windows that is currently in [Microsoft mainstream support](https://learn.microsoft.com/lifecycle/products/). ARM64 and x86 are not supported.
+  </Step>
+  <Step title=".NET 8 SDK or later">
+    Download and install the [.NET 8 SDK or later](https://dotnet.microsoft.com/download) from Microsoft. The `dotnet` CLI must be on your `PATH`.
+  </Step>
+  <Step title="Microsoft Visual C++ 14 runtime">
+    Download and install the [Microsoft Visual C++ 14 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe) (`vc_redist.x64.exe`). Sign CLI checks for `vcruntime140.dll` at startup and prints a warning if it is missing, but it will still attempt to run. Authenticode signing will fail without it.
+  </Step>
+</Steps>
+
+## Install Sign CLI
+
+Open a command prompt in the directory where you want Sign CLI installed and run:
+
+```dotnetcli
+dotnet tool install --tool-path . --prerelease sign
+```
+
+This installs the latest prerelease version of Sign CLI into the current directory. A `sign.exe` executable is placed in that directory.
+
+## Run Sign CLI
+
+From the same directory, run:
+
+```bash
+sign --version
+```
+
+To see all available commands and options:
+
+```bash
+sign --help
+sign code --help
+sign code azure-key-vault --help
+sign code artifact-signing --help
+sign code certificate-store --help
+```
+
+## Verify the installation
+
+A successful installation looks like this:
+
+```bash
+sign --version
+# 0.9.1+<commit hash>
+```
+
+If you see an error about a missing runtime, confirm that `vcruntime140.dll` is present in your Windows `System32` directory.
+
+<Note>
+  ClickOnce (`.application`, `.vsto`) and VSTO signing require a recent version of the [.NET Framework](https://dotnet.microsoft.com/download/dotnet-framework) installed on the signing agent. Ideally install the latest version.
+</Note>

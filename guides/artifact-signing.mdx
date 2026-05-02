@@ -1,0 +1,133 @@
+---
+title: "Sign artifacts with Azure Artifact Signing"
+description: "Use the Azure Artifact Signing managed service to sign code artifacts without managing your own Key Vault certificate or HSM infrastructure."
+---
+
+Azure Artifact Signing is a managed signing service that handles the certificate lifecycle for you. Unlike signing directly with Azure Key Vault — where you are responsible for provisioning and maintaining a Key Vault, certificate, and HSM-backed key — Artifact Signing provides a fully managed endpoint and certificate profile. You supply your account and profile details, and the service performs the signing remotely. This makes it well suited for teams that want to sign code without managing cryptographic infrastructure.
+
+<Note>
+The `trusted-signing` subcommand is an obsolete alias for `artifact-signing`. Use `artifact-signing` in all new workflows.
+</Note>
+
+## Prerequisites
+
+Before you begin, make sure you have the following:
+
+- An Azure subscription with an Artifact Signing account created
+- At least one active certificate profile configured in the account
+- An identity (user, service principal, or managed identity) with the **Artifact Signing Certificate Profile Signer** role on the certificate profile
+
+## Required options
+
+The `artifact-signing` subcommand requires these three options in addition to the shared `code` command options:
+
+| Option | Short form | Description |
+|---|---|---|
+| `--artifact-signing-endpoint` | `-ase` | The HTTPS URL of your Artifact Signing service endpoint |
+| `--artifact-signing-account` | `-asa` | The name of your Artifact Signing account |
+| `--artifact-signing-certificate-profile` | `-ascp` | The certificate profile name to use for signing |
+
+## Authentication
+
+Sign CLI uses `DefaultAzureCredential` from the Azure SDK by default, which automatically tries a chain of credential sources: Azure CLI login, environment variable service principal credentials, managed identity, workload identity, and more.
+
+You can explicitly select a credential type with `--azure-credential-type` (`-act`):
+
+| Value | Description |
+|---|---|
+| `azure-cli` | Uses the currently signed-in Azure CLI session |
+| `azure-powershell` | Uses the currently signed-in Azure PowerShell session |
+| `managed-identity` | Uses a system-assigned or user-assigned managed identity |
+| `workload-identity` | Uses workload identity federation |
+
+For user-assigned managed identity, optionally specify which identity to use:
+
+| Option | Short form | Description |
+|---|---|---|
+| `--managed-identity-client-id` | `-mici` | Client ID of the user-assigned managed identity |
+| `--managed-identity-resource-id` | `-miri` | Resource ID of the user-assigned managed identity |
+
+## Example commands
+
+<Tabs>
+  <Tab title="DefaultAzureCredential">
+    When you omit `--azure-credential-type`, Sign CLI uses `DefaultAzureCredential`. This is the recommended default — it works with Azure CLI login, environment variable service principals, managed identity, and workload identity without any changes to your command.
+
+    ```powershell
+    # Sign in with Azure CLI first (for local development)
+    az login
+
+    ./sign code artifact-signing `
+      --artifact-signing-endpoint "https://eus.codesigning.azure.net" `
+      --artifact-signing-account "my-account" `
+      --artifact-signing-certificate-profile "my-profile" `
+      --publisher-name "Contoso" `
+      --description "My application" `
+      --description-url "https://contoso.com" `
+      C:\path\to\artifact.dll
+    ```
+  </Tab>
+  <Tab title="Managed identity">
+    Use this option on Azure-hosted build agents or VMs where a managed identity is configured.
+
+    ```powershell
+    # User-assigned managed identity
+    ./sign code artifact-signing `
+      --artifact-signing-endpoint "https://eus.codesigning.azure.net" `
+      --artifact-signing-account "my-account" `
+      --artifact-signing-certificate-profile "my-profile" `
+      --azure-credential-type managed-identity `
+      --managed-identity-client-id "00000000-0000-0000-0000-000000000000" `
+      --publisher-name "Contoso" `
+      --description "My application" `
+      --description-url "https://contoso.com" `
+      C:\path\to\artifact.dll
+    ```
+  </Tab>
+  <Tab title="Service principal (env vars)">
+    Use environment variables to supply service principal credentials. This approach works with `DefaultAzureCredential` without needing to set `--azure-credential-type` explicitly.
+
+    ```powershell
+    $env:AZURE_CLIENT_ID     = "your-client-id"
+    $env:AZURE_TENANT_ID     = "your-tenant-id"
+    $env:AZURE_CLIENT_SECRET = "your-client-secret"
+
+    ./sign code artifact-signing `
+      --artifact-signing-endpoint "https://eus.codesigning.azure.net" `
+      --artifact-signing-account "my-account" `
+      --artifact-signing-certificate-profile "my-profile" `
+      --publisher-name "Contoso" `
+      --description "My application" `
+      --description-url "https://contoso.com" `
+      C:\path\to\artifact.dll
+    ```
+
+    <Warning>
+    Avoid committing or logging `AZURE_CLIENT_SECRET`. Store it as a CI/CD secret or use a managed identity instead.
+    </Warning>
+  </Tab>
+</Tabs>
+
+## Shared signing options
+
+The following options are available on all `sign code` subcommands, including `artifact-signing`:
+
+| Option | Short form | Default | Description |
+|---|---|---|---|
+| `--base-directory` | `-b` | Current directory | Base directory for resolving relative file paths and glob patterns |
+| `--file-list` | `-fl` | — | Path to a file containing glob patterns to include or exclude |
+| `--description` | `-d` | — | Description embedded in the signature |
+| `--description-url` | `-u` | — | URL embedded in the signature |
+| `--publisher-name` | `-pn` | — | Publisher name embedded in the signature |
+| `--timestamp-url` | `-t` | `http://timestamp.acs.microsoft.com` | RFC 3161 timestamp server URL |
+| `--file-digest` | `-fd` | `sha256` | Hash algorithm for file signing |
+| `--timestamp-digest` | `-td` | `sha256` | Hash algorithm for timestamping |
+| `--max-concurrency` | `-m` | `4` | Maximum number of files to sign concurrently |
+| `--output` | `-o` | — | Output directory for signed files (defaults to in-place signing) |
+| `--verbosity` | `-v` | — | Logging verbosity level |
+
+## Troubleshooting
+
+- **Authentication errors**: verify that your credential method is correct — check your Azure CLI login, environment variables, or managed identity assignment.
+- **Permission errors**: confirm that your identity has the **Artifact Signing Certificate Profile Signer** role on the specific certificate profile, not just on the account.
+- **Endpoint or profile not found**: confirm the exact endpoint URL, account name, and certificate profile name from your Artifact Signing account in the Azure portal or your onboarding documentation.

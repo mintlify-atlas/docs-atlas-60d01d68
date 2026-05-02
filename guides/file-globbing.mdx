@@ -1,0 +1,119 @@
+---
+title: "Filter and select files with glob patterns"
+description: "Use the --file-list option and glob patterns to include or exclude specific files in your Sign CLI signing operation with flexible globbing syntax."
+---
+
+Sign CLI can sign multiple files at once by accepting glob patterns directly as command arguments. For more complex scenarios — such as excluding test binaries or limiting signing to specific subdirectories — you can provide a file list using the `--file-list` option. A file list is a plain text file where each line is a glob pattern that either includes or excludes files from the signing operation.
+
+## Options
+
+| Option | Short form | Description |
+|---|---|---|
+| `--file-list` | `-fl` | Path to a text file containing glob patterns (one per line) to include or exclude |
+| `--base-directory` | `-b` | Base directory for resolving relative paths and glob patterns. Defaults to the current working directory |
+
+The file list path can be absolute or relative to the base directory. All glob patterns in the file list are also resolved relative to the base directory.
+
+```powershell
+./sign code certificate-store `
+  --certificate-fingerprint "a1b2c3d4..." `
+  --certificate-file test.pfx `
+  --file-list "C:\Sign\file-sign-list.txt" `
+  --base-directory "C:\MyProject\publish" `
+  *
+```
+
+## Glob syntax
+
+Sign CLI supports an extended glob syntax with the following features:
+
+### Wildcards
+
+| Pattern | Description |
+|---|---|
+| `*` | Matches any sequence of characters within a single directory segment (not across `/`) |
+| `?` | Matches any single character |
+| `**` | Matches any sequence of characters across directory segments (recursive match) |
+
+### Brace expansion
+
+Use curly braces to expand a pattern into multiple alternatives:
+
+- `{a,b}` expands to both `a` and `b`
+- `a{b,c{d,e}f}g` expands to `abg`, `acdfg`, and `acefg` (nested braces work)
+
+### Numeric ranges
+
+Use `{start..end}` to generate a range of integers:
+
+- `{1..3}` expands to `1`, `2`, `3`
+
+### Negation
+
+Prefix a pattern with `!` to exclude files that match it. Negation patterns are evaluated after all inclusion patterns.
+
+### Escaping
+
+Use backslash escapes to treat special characters literally:
+
+| Escape | Matches |
+|---|---|
+| `\{` | A literal `{` character |
+| `\}` | A literal `}` character |
+| `\!` | A literal `!` character at the start of a pattern |
+
+## Pattern examples
+
+| Pattern | Description | Example matches |
+|---|---|---|
+| `File.appx` | Include the specific file `File.appx` | `File.appx` |
+| `!Installer.msix` | Exclude `Installer.msix` | excludes `Installer.msix` |
+| `*.txt` | All `.txt` files in the current directory | `file.txt`, `notes.txt` |
+| `**/*.cs` | All `.cs` files in all subdirectories | `src/Program.cs` |
+| `docs/{README,HELP}.md` | Two specific files in `docs/` | `docs/README.md`, `docs/HELP.md` |
+| `images/*.{png,jpg}` | All `.png` and `.jpg` files in `images/` | `images/a.png`, `images/b.jpg` |
+| `file{1..3}.log` | Files with numeric suffixes 1 through 3 | `file1.log`, `file2.log`, `file3.log` |
+| `!bin/**` | Exclude everything under the `bin/` directory | excludes `bin/Debug/app.exe` |
+| `foo/\{bar\}.txt` | The literal file `foo/{bar}.txt` | `foo/{bar}.txt` |
+| `!**/obj/**` | Exclude all files in any `obj/` directory | excludes `foo/obj/out.log` |
+
+## Sample file list
+
+A file list can mix include and exclude patterns freely. Sign CLI processes all include patterns first, then removes any files matched by exclude patterns.
+
+<CodeGroup>
+
+```text filelist.txt
+**/*.nupkg
+**/*.dll
+!**/*.Tests.dll
+!**/*Test*.dll
+!**/bin/Debug/**
+setup/MyApp-Setup.exe
+```
+
+```text filelist-clickonce.txt
+**/ProjectAddIn1.*
+**/setup.exe
+```
+
+</CodeGroup>
+
+<Note>
+Sign CLI does not support comments in file list files. The `#` character has no special meaning — a line beginning with `#` is treated as a literal glob pattern and will be matched against actual files. Keep your file lists free of comment lines.
+</Note>
+
+## Using a file list with a glob argument
+
+You can combine a glob argument with `--file-list`. The glob argument determines which top-level containers or files to process, while the file list controls which files within those containers get signed.
+
+```powershell
+# Sign all .nupkg files found under BuildArtifacts,
+# but only sign the files specified by filelist.txt within each package
+./sign code azure-key-vault `
+  --azure-key-vault-url "https://my-vault.vault.azure.net" `
+  --azure-key-vault-certificate "my-cert" `
+  --base-directory "C:\BuildArtifacts" `
+  --file-list "C:\config\filelist.txt" `
+  **/*.nupkg
+```

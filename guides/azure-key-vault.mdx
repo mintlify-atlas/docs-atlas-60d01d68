@@ -1,0 +1,163 @@
+---
+title: "Sign artifacts with Azure Key Vault"
+description: "How to sign Authenticode, NuGet, and VSIX artifacts using an Azure Key Vault certificate with Sign CLI for secure HSM-backed signing."
+---
+
+Sign CLI integrates with Azure Key Vault to perform cloud-based code signing without exposing your private key. Rather than sending your files to Key Vault, the tool computes a digest (hash) of the content to be signed and submits only that digest to Key Vault for signing. Key Vault returns the raw signature value, which Sign CLI incorporates into the appropriate signature format for each file type. Your file contents never leave your machine.
+
+## Prerequisites
+
+Before you begin, make sure you have the following:
+
+- An Azure Key Vault using the **Premium SKU** (required for HSM-backed certificates and all code signing certificates issued after June 2023)
+- A code signing certificate stored in Key Vault using the **RSA-HSM** key type
+- An identity (service principal, managed identity, or user) with the following Azure RBAC roles on the Key Vault:
+  - **Key Vault Reader** — to read certificate metadata
+  - **Key Vault Crypto User** — to perform signing operations
+
+<Note>
+The Premium SKU is required because code signing certificates must use HSM-backed keys to meet key storage compliance requirements.
+</Note>
+
+## Required options
+
+The `azure-key-vault` subcommand requires these two options in addition to the shared `code` command options:
+
+| Option | Short form | Description |
+|---|---|---|
+| `--azure-key-vault-url` | `-kvu` | The HTTPS URL of your Azure Key Vault (e.g., `https://my-vault.vault.azure.net`) |
+| `--azure-key-vault-certificate` | `-kvc` | The name of the certificate in Key Vault |
+
+## Authentication
+
+By default, Sign CLI uses `DefaultAzureCredential` from the Azure SDK, which tries a chain of credential sources automatically: environment variables for a service principal, Azure CLI login, managed identity, workload identity, and more.
+
+You can explicitly select a credential type using `--azure-credential-type` (`-act`):
+
+| Value | Description |
+|---|---|
+| `azure-cli` | Uses the currently signed-in Azure CLI session (`az login`) |
+| `azure-powershell` | Uses the currently signed-in Azure PowerShell session |
+| `managed-identity` | Uses a system-assigned or user-assigned managed identity |
+| `workload-identity` | Uses workload identity federation (for Kubernetes and similar environments) |
+
+For managed identity, you can optionally specify which user-assigned identity to use:
+
+| Option | Short form | Description |
+|---|---|---|
+| `--managed-identity-client-id` | `-mici` | Client ID of the user-assigned managed identity |
+| `--managed-identity-resource-id` | `-miri` | Resource ID of the user-assigned managed identity |
+
+## Example commands
+
+<Tabs>
+  <Tab title="DefaultAzureCredential">
+    When you omit `--azure-credential-type`, Sign CLI uses `DefaultAzureCredential`. This is the recommended default for most environments because it automatically adapts to Azure CLI, managed identity, environment variable service principals, and workload identity.
+
+    ```powershell
+    ./sign code azure-key-vault `
+      --azure-key-vault-url "https://my-vault.vault.azure.net" `
+      --azure-key-vault-certificate "my-code-signing-cert" `
+      --publisher-name "Contoso" `
+      --description "My application" `
+      --description-url "https://contoso.com" `
+      **/*.nupkg
+    ```
+  </Tab>
+  <Tab title="Azure CLI">
+    Use this option in developer workflows where you are already signed in with `az login`.
+
+    ```powershell
+    # Sign in first
+    az login
+
+    ./sign code azure-key-vault `
+      --azure-key-vault-url "https://my-vault.vault.azure.net" `
+      --azure-key-vault-certificate "my-code-signing-cert" `
+      --azure-credential-type azure-cli `
+      --publisher-name "Contoso" `
+      --description "My application" `
+      --description-url "https://contoso.com" `
+      **/*.nupkg
+    ```
+  </Tab>
+  <Tab title="Azure PowerShell">
+    Use this option when you are signed in with `Connect-AzAccount` in a PowerShell session.
+
+    ```powershell
+    # Sign in first
+    Connect-AzAccount
+
+    ./sign code azure-key-vault `
+      --azure-key-vault-url "https://my-vault.vault.azure.net" `
+      --azure-key-vault-certificate "my-code-signing-cert" `
+      --azure-credential-type azure-powershell `
+      --publisher-name "Contoso" `
+      --description "My application" `
+      --description-url "https://contoso.com" `
+      **/*.nupkg
+    ```
+  </Tab>
+  <Tab title="Managed identity">
+    Use this option on Azure-hosted agents or VMs where a managed identity is assigned.
+
+    ```powershell
+    # System-assigned managed identity
+    ./sign code azure-key-vault `
+      --azure-key-vault-url "https://my-vault.vault.azure.net" `
+      --azure-key-vault-certificate "my-code-signing-cert" `
+      --azure-credential-type managed-identity `
+      --publisher-name "Contoso" `
+      --description "My application" `
+      --description-url "https://contoso.com" `
+      **/*.nupkg
+
+    # User-assigned managed identity (specify client ID)
+    ./sign code azure-key-vault `
+      --azure-key-vault-url "https://my-vault.vault.azure.net" `
+      --azure-key-vault-certificate "my-code-signing-cert" `
+      --azure-credential-type managed-identity `
+      --managed-identity-client-id "00000000-0000-0000-0000-000000000000" `
+      --publisher-name "Contoso" `
+      --description "My application" `
+      --description-url "https://contoso.com" `
+      **/*.nupkg
+    ```
+  </Tab>
+  <Tab title="Workload identity">
+    Use this option in Kubernetes environments or any environment configured for workload identity federation.
+
+    ```powershell
+    ./sign code azure-key-vault `
+      --azure-key-vault-url "https://my-vault.vault.azure.net" `
+      --azure-key-vault-certificate "my-code-signing-cert" `
+      --azure-credential-type workload-identity `
+      --publisher-name "Contoso" `
+      --description "My application" `
+      --description-url "https://contoso.com" `
+      **/*.nupkg
+    ```
+  </Tab>
+</Tabs>
+
+## Shared signing options
+
+The following options are available on all `sign code` subcommands, including `azure-key-vault`:
+
+| Option | Short form | Default | Description |
+|---|---|---|---|
+| `--base-directory` | `-b` | Current directory | Base directory for resolving relative file paths and glob patterns |
+| `--file-list` | `-fl` | — | Path to a file containing glob patterns to include or exclude |
+| `--description` | `-d` | — | Description embedded in the signature |
+| `--description-url` | `-u` | — | URL embedded in the signature |
+| `--publisher-name` | `-pn` | — | Publisher name embedded in the signature |
+| `--timestamp-url` | `-t` | `http://timestamp.acs.microsoft.com` | RFC 3161 timestamp server URL |
+| `--file-digest` | `-fd` | `sha256` | Hash algorithm for file signing (`sha256`, `sha384`, `sha512`) |
+| `--timestamp-digest` | `-td` | `sha256` | Hash algorithm for timestamping |
+| `--max-concurrency` | `-m` | `4` | Maximum number of files to sign concurrently |
+| `--output` | `-o` | — | Output directory for signed files (defaults to in-place signing) |
+| `--verbosity` | `-v` | — | Logging verbosity level |
+
+## Creating a Key Vault certificate
+
+Code signing certificates must use the `RSA-HSM` key type so that the private key is stored in a FIPS 140-2 compliant HSM. The most secure approach is to generate a Certificate Signing Request (CSR) directly in Key Vault and send it to your certificate authority, then merge the issued certificate back into Key Vault. Importing a PFX file is also supported if you have an existing certificate.

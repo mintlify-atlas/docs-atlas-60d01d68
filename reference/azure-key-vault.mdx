@@ -1,0 +1,99 @@
+---
+title: "sign code azure-key-vault — full command reference"
+description: "Complete reference for the azure-key-vault subcommand: Key Vault URL, certificate ID, and all Azure credential options for cloud HSM code signing."
+---
+
+The `azure-key-vault` subcommand signs files using a certificate and private key stored in [Azure Key Vault](https://learn.microsoft.com/azure/key-vault/). The private key never leaves the HSM — Sign CLI computes a local digest and submits only that digest to Key Vault for signing. You must supply both the Key Vault URL and the certificate name; authentication is configured through the Azure credential options described below.
+
+## Usage
+
+```powershell
+sign code azure-key-vault `
+  --azure-key-vault-url "https://my-vault.vault.azure.net/" `
+  --azure-key-vault-certificate "my-code-signing-cert" `
+  --azure-credential-type azure-cli `
+  [shared options] `
+  <file(s)>
+```
+
+All `sign code` shared options (such as `--timestamp-url`, `--file-digest`, and `--max-concurrency`) are also available on this subcommand. See the [sign code shared options reference](/reference/sign-code) for details.
+
+## Provider options
+
+<ParamField name="--azure-key-vault-url" type="url" required={true}>
+  Short alias: `-kvu`
+
+  The HTTPS URL of your Azure Key Vault instance. Must be an absolute HTTPS URL. The vault must be the Premium SKU when using EV code-signing certificates or any certificate issued after June 2023.
+
+  ```text
+  https://my-vault.vault.azure.net/
+  ```
+</ParamField>
+
+<ParamField name="--azure-key-vault-certificate" type="string" required={true}>
+  Short alias: `-kvc`
+
+  The name of the certificate in Azure Key Vault. This is the user-defined name you assigned when you created or imported the certificate, not a thumbprint or subject name.
+</ParamField>
+
+## Azure credential options
+
+Sign CLI uses the Azure SDK's credential chain to authenticate to Key Vault. Use `--azure-credential-type` to select a specific credential instead of falling back to `DefaultAzureCredential`.
+
+<ParamField name="--azure-credential-type" type="string" required={false}>
+  Short alias: `-act`
+
+  Selects the Azure credential type. When omitted, `DefaultAzureCredential` is used, which tries multiple credential sources in order.
+
+  Accepted values:
+
+  | Value | Description |
+  |-------|-------------|
+  | `azure-cli` | Authenticate using the Azure CLI (`az login`). Convenient for local development. |
+  | `azure-powershell` | Authenticate using Azure PowerShell (`Connect-AzAccount`). |
+  | `managed-identity` | Authenticate using a managed identity assigned to the compute resource. |
+  | `workload-identity` | Authenticate using a Kubernetes workload identity federation token. |
+</ParamField>
+
+<ParamField name="--managed-identity-client-id" type="string" required={false}>
+  Short alias: `-mici`
+
+  The client ID of a user-assigned managed identity. Use this when `--azure-credential-type managed-identity` is set and you want to target a specific user-assigned identity rather than the system-assigned one.
+</ParamField>
+
+<ParamField name="--managed-identity-resource-id" type="string" required={false}>
+  Short alias: `-miri`
+
+  The full Azure resource ID of a user-assigned managed identity (e.g. `/subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.ManagedIdentity/userAssignedIdentities/<name>`). Use this as an alternative to `--managed-identity-client-id` when you need to identify the managed identity by resource ID.
+</ParamField>
+
+## Deprecated options
+
+The following options are hidden and will be removed in a future release. Migrate to `--azure-credential-type` instead.
+
+| Option | Alias | Replacement |
+|--------|-------|-------------|
+| `--azure-key-vault-tenant-id` | `-kvt` | Use `--azure-credential-type azure-cli` or service principal via environment variables |
+| `--azure-key-vault-client-id` | `-kvi` | Same as above |
+| `--azure-key-vault-client-secret` | `-kvs` | Same as above |
+
+<Warning>
+  The legacy `--azure-key-vault-tenant-id`, `--azure-key-vault-client-id`, and `--azure-key-vault-client-secret` options are deprecated. Sign CLI prints a warning when you use them. Remove them from your pipeline and use a supported credential type instead.
+</Warning>
+
+## Full example
+
+The following example signs all `.dll` and `.exe` files in `C:\build\output` using a managed identity in an Azure Pipelines environment.
+
+```powershell
+sign code azure-key-vault `
+  --azure-key-vault-url "https://my-vault.vault.azure.net/" `
+  --azure-key-vault-certificate "my-code-signing-cert" `
+  --azure-credential-type managed-identity `
+  --base-directory "C:\build\output" `
+  --timestamp-url "http://timestamp.acs.microsoft.com" `
+  --file-digest SHA256 `
+  --timestamp-digest SHA256 `
+  --verbosity Information `
+  "**\*.dll" "**\*.exe"
+```

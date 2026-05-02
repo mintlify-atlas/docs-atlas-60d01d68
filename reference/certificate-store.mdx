@@ -1,0 +1,136 @@
+---
+title: "sign code certificate-store — full command reference"
+description: "Complete reference for the certificate-store subcommand for signing with a local Windows certificate store, PFX file, or CSP key container."
+---
+
+The `certificate-store` subcommand signs files using a certificate from the local Windows certificate store or a PFX file on disk. You identify the signing certificate by its fingerprint (SHA-256, SHA-384, or SHA-512). This subcommand does not require an Azure account and is suitable for on-premises signing workflows, legacy HSMs exposed through a Cryptographic Service Provider (CSP), and development environments.
+
+<Warning>
+  `certificate-store` relies on the Windows certificate store and Authenticode signing APIs. It is only supported on Windows x64.
+</Warning>
+
+## Usage
+
+```powershell
+# Sign using a PFX file
+sign code certificate-store `
+  --certificate-fingerprint "<64-char-hex-SHA256>" `
+  --certificate-file "C:\certs\signing.pfx" `
+  --password "$(pfxPassword)" `
+  [shared options] `
+  <file(s)>
+
+# Sign using the Windows certificate store
+sign code certificate-store `
+  --certificate-fingerprint "<64-char-hex-SHA256>" `
+  [shared options] `
+  <file(s)>
+
+# Sign using a CSP and key container
+sign code certificate-store `
+  --certificate-fingerprint "<64-char-hex-SHA256>" `
+  --crypto-service-provider "eToken Base Cryptographic Provider" `
+  --key-container "my-signing-key" `
+  [shared options] `
+  <file(s)>
+```
+
+All `sign code` shared options (such as `--timestamp-url`, `--file-digest`, and `--max-concurrency`) are also available on this subcommand. See the [sign code shared options reference](/reference/sign-code) for details.
+
+## Options
+
+<ParamField name="--certificate-fingerprint" type="string" required={true}>
+  Short alias: `-cfp`
+
+  The hex-encoded fingerprint of the signing certificate. Sign CLI uses the length of this string to deduce the hash algorithm automatically.
+
+  | Hex string length | Algorithm |
+  |-------------------|-----------|
+  | 64 characters | SHA-256 (256 bits ÷ 4 bits/hex char) |
+  | 96 characters | SHA-384 (384 bits ÷ 4 bits/hex char) |
+  | 128 characters | SHA-512 (512 bits ÷ 4 bits/hex char) |
+
+  The string must contain only valid hexadecimal characters (`0-9`, `a-f`, `A-F`). Any other length or non-hex characters are rejected with exit code `1`.
+
+  When the certificate source contains multiple certificates (e.g., a PFX with a chain), the fingerprint uniquely identifies which certificate to use for signing.
+</ParamField>
+
+<ParamField name="--certificate-file" type="path" required={false}>
+  Short alias: `-cf`
+
+  Path to a PFX (PKCS #12) file containing the signing certificate and private key. When omitted, Sign CLI looks for the certificate in the Windows certificate store using the supplied fingerprint.
+</ParamField>
+
+<ParamField name="--password" type="string" required={false}>
+  Short alias: `-p`
+
+  Password to decrypt the PFX file specified by `--certificate-file`. Not required when using the Windows certificate store or a CSP.
+
+  <Warning>
+    Avoid passing secrets directly on the command line in CI/CD environments. Use a pipeline secret variable and expand it at runtime.
+  </Warning>
+</ParamField>
+
+<ParamField name="--crypto-service-provider" type="string" required={false}>
+  Short alias: `-csp`
+
+  The name of the Windows Cryptographic Service Provider (CSP) that holds the private key. Must be provided together with `--key-container`; you cannot supply one without the other.
+</ParamField>
+
+<ParamField name="--key-container" type="string" required={false}>
+  Short alias: `-k`
+
+  The name of the key container within the CSP. Must be provided together with `--crypto-service-provider`; you cannot supply one without the other.
+</ParamField>
+
+<ParamField name="--use-machine-key-container" type="boolean" required={false} default="false">
+  Short alias: `-km`
+
+  When `true`, Sign CLI looks for the key container in the machine-level key store rather than the current user's key store. Only relevant when using `--crypto-service-provider` and `--key-container`.
+</ParamField>
+
+<ParamField name="--interactive" type="boolean" required={false} default="false">
+  Short alias: `-i`
+
+  When `true`, allows interactive prompts (e.g., a PIN dialog for a hardware token). When `false` (the default), signing fails if the CSP or store requires user interaction. Set this to `true` only in environments where a user is present at the console.
+</ParamField>
+
+## CSP pairing rule
+
+`--crypto-service-provider` and `--key-container` must always be supplied together. Providing only one of them causes Sign CLI to exit with code `1` and print an error indicating which of the two is missing.
+
+## Examples
+
+### Sign from the Windows certificate store
+
+```powershell
+sign code certificate-store `
+  --certificate-fingerprint "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2" `
+  --timestamp-url "http://timestamp.acs.microsoft.com" `
+  --verbosity Information `
+  "C:\build\output\MyApp.exe"
+```
+
+### Sign with a PFX file
+
+```powershell
+sign code certificate-store `
+  --certificate-fingerprint "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2" `
+  --certificate-file "C:\certs\signing.pfx" `
+  --password "$env:PFX_PASSWORD" `
+  --timestamp-url "http://timestamp.acs.microsoft.com" `
+  --base-directory "C:\build\output" `
+  "**\*.dll" "**\*.exe"
+```
+
+### Sign with a CSP and hardware token
+
+```powershell
+sign code certificate-store `
+  --certificate-fingerprint "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2" `
+  --crypto-service-provider "eToken Base Cryptographic Provider" `
+  --key-container "my-signing-key" `
+  --interactive `
+  --timestamp-url "http://timestamp.acs.microsoft.com" `
+  "C:\build\output\MyApp.exe"
+```
